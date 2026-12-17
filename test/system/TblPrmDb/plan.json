@@ -1,0 +1,901 @@
+{
+ "name": "TblPrmDb system test plan",
+ "markers": {
+  "command": "cmdDisp.CMD_NO_OP_STRING",
+  "event": "cmdDisp.NoOpStringReceived",
+  "arg": "id",
+  "reserved_min": 4294901760
+ },
+ "event_patterns": {
+  "cmdDisp.NoOpStringReceived": "Received a NO-OP string=(?P<id>\\d+)$",
+  "tblPrmDb.TableUpdated": "Parameter table updated by a Table Services activation$",
+  "echoCommander.CommandSent": "Echo command (?P<sequence>\\d+) sent: size (?P<size>\\d+) first byte 0x(?P<first>[0-9a-fA-F]+)$"
+ },
+ "packets": {
+  "Prm": [
+   "tblPrmDb.TableState",
+   "echoCommander.TicksPerCommand"
+  ]
+ },
+ "std_complete": [
+  "both markers present",
+  "commands_sent == count(event cmdDisp.OpCodeDispatched)",
+  "event cmdDisp.OpCodeError count == 0",
+  "Prm samples >= 2"
+ ],
+ "abs": {
+  "ABS": [
+   "event tblPrmDb.TableFull count == 0",
+   "event tblPrmDb.ValueTooLarge count == 0",
+   "event tblPrmDb.TableNotLoaded count == 0"
+  ]
+ },
+ "helpers_module": "planted_faults.py",
+ "helpers": [],
+ "uut": "FPrimeCfs.TblPrmDb (fprime-community/fprime_cfs)",
+ "deployment": "fprime_cfs_reference: fprime_app in the cFS reference system (cpu1, native simulation)",
+ "coverage": {
+  "ut": {
+   "lines_min": 95
+  },
+  "system": {
+   "lines_min": 60
+  },
+  "not_covered_ack": [
+   "Table Services error returns (register, load, get-address, release, update, get-status, validate, modified) cannot be forced in the running system; the unit tests force each through the CFE_TBL stubs.",
+   "TableFull and ValueTooLarge need more parameters than the reference deployment has, or a value larger than SLOT_VALUE_SIZE; unit tests only.",
+   "TableNotCritical and RecoveredTableInvalid need a Critical Data Store fault; unit tests only."
+  ],
+  "rationale": "Unit baseline 95 % of lines: the stubs force every Table Services status. System threshold 60 % instead of the 75 % baseline: about a third of the component is Table Services error handling that the running system cannot reach."
+ },
+ "scope": [
+  "- UUT: `FPrimeCfs.TblPrmDb`, SHA recorded in the manifest at stage 2.",
+  "- Deployment: the `fprime_cfs_reference` **system deployment** (`fprime_app` in cFS cpu1, native simulation) with `tblPrmDb` instantiated, `loadParameters()` called, and one parameter added to the deployment's own `EchoCommander`: `TICKS_PER_COMMAND` (U32, default `ECHO_COMMANDER_TICKS_PER_COMMAND` = 10) with channel `TicksPerCommand` reporting the value in use. No harness-only component.",
+  "- Bench: one Linux host running `core-cpu1` under a supervising script (restart with `--reset PR` after a cFE processor reset, `--reset PO` on request), the F Prime GDS over `ci_lab`/`to_lab`, and `cmdUtil` for cFE ES and TBL commands.",
+  "- Ground system: F Prime GDS with the `cfs-lab` and `cfs` plugins; archive = GDS logs.",
+  "- Out of scope: concurrency of gets and sets (REQ-021), Table Services error returns, table-full and value-too-large paths, Critical Data Store faults: unit tests."
+ ],
+ "entry_gates": [
+  "- L0: desk-checked; bench confirmation pending.",
+  "- Stage-1 close: `fprime-util check` on `FPrimeCfs/TblPrmDb` passes with every row of the SDD unit-test list implemented, and the component integration tests pass on the reference deployment.",
+  "- Marker round-trip: `cmdDisp.CMD_NO_OP_STRING(\"<id>\")` echoed as `NoOpStringReceived` with the same decimal id (L0-1). Desk check: the reference GDS tests already send `CMD_NO_OP_STRING \"hello_cfs\"`.",
+  "- Downlink budget: the plan emits fewer than 5 events per second (two per command); the reference downlinks events on topic 0x0802 without rate limiting.",
+  "- Reset detection: a reset window needs an FSW-clock backstep of at least `reboot_min_backstep_s`. cFE TIME restores its clock from the reset area on a processor reset, so the backstep may be under 1 s; to confirm on the bench at stage 2, and to replace by a start-up event rule if it is.",
+  "- Bench recipe: `bench.json` actions `processor_reset`, `power_on_reset`, `tbl_load`, `tbl_validate`, `tbl_activate`, `tbl_dump`, `make_table`, `make_table_invalid`, `remove_table_file`, `truncate_table_file`."
+ ],
+ "reboot_min_backstep_s": 1,
+ "image_version": {
+  "policy": "required"
+ },
+ "final_state": {
+  "accepted_evidence": "L7-1 table file on disk",
+  "rationale": "The file `cf/prm_tbl.tbl` left by L7-1 is a cFE dump; the auditor decodes it with the plan's encoder (written from SDD section 4, not from the UUT) and expects one used slot, TICKS_PER_COMMAND = 42."
+ },
+ "levels": [
+  "L0 provenance/feasibility · L2 functional · L3 persistence/reset · L4 endurance · L5 fault paths · L6 negative controls · L7 final state for independent verification."
+ ],
+ "not_covered": [
+  "- REQ-021 (whole values for gets concurrent with table changes): not reachable in the system deployment; threaded unit test.",
+  "- Table Services error handling (REQ-016 to REQ-020), table full (REQ-014), value too large (REQ-015), invalid recovered table (REQ-007): not plantable on this bench; unit tests.",
+  "- Start-up events (`TableLoaded`, `TableServiceError` of a failed file load) are emitted before the GDS attaches; the plan reads the standing channels `TableState` and `TableServiceErrorCount` instead. The cFS console log shows the same events through `EvsMirror` and is kept as the flash log.",
+  "- Half-written slot in a dump taken during a set (SDD section 7): documented operator constraint, not a requirement; not tested.",
+  "- Real flight hardware resets: the bench is the native simulation; processor and power-on resets are the PSP's `--reset PR` / `--reset PO` starts."
+ ],
+ "decision_log": [
+  "1. 2026-12-17 designer — deployment = reference system deployment plus one demonstration parameter in `EchoCommander`; no harness component. Settled under the requester's standing instruction of 2026-12-17 (no further gates).",
+  "2. 2026-12-17 designer — marker = `CMD_NO_OP_STRING` with a decimal id.",
+  "3. 2026-12-17 designer — REQ-021 verification moved from Integration Test to a threaded unit test (same standing instruction).",
+  "4. 2026-12-17 designer — resets are bench actions on the whole cFS process; the UUT itself stops nothing.",
+  "5. 2026-12-17 designer — system line-coverage threshold 60 % (see coverage rationale)."
+ ],
+ "requirements": {
+  "REQ-TblPrmDb-001": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-002": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-003": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-004": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-005": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-006": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-007": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-008": {
+   "tests": [
+    "L5-1",
+    "L5-2"
+   ],
+   "verification": "L5-1, L5-2",
+   "note": "Also unit tested."
+  },
+  "REQ-TblPrmDb-009": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-010": {
+   "tests": [
+    "L2-1",
+    "L7-1"
+   ],
+   "verification": "L2-1, L7-1",
+   "note": ""
+  },
+  "REQ-TblPrmDb-011": {
+   "tests": [
+    "L2-1",
+    "L7-1"
+   ],
+   "verification": "L2-1, L7-1",
+   "note": "Also unit tested."
+  },
+  "REQ-TblPrmDb-012": {
+   "tests": [
+    "L3-3",
+    "L7-1"
+   ],
+   "verification": "L3-3, L7-1",
+   "note": ""
+  },
+  "REQ-TblPrmDb-013": {
+   "tests": [
+    "L3-1",
+    "L3-2",
+    "L4-1"
+   ],
+   "verification": "L3-1, L3-2, L4-1",
+   "note": ""
+  },
+  "REQ-TblPrmDb-014": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-015": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-016": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-017": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-018": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-019": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-020": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-021": {
+   "tests": [],
+   "verification": "Unit test only (threaded)",
+   "note": "The reference deployment calls getPrm only during start-up, before sets can arrive, so no system test can run a get against a concurrent set or activation without a harness component; settled under the standing instruction of 2026-12-17."
+  },
+  "REQ-TblPrmDb-022": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-023": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-024": {
+   "tests": [],
+   "verification": "Inspection",
+   "note": "Build-time check."
+  },
+  "REQ-TblPrmDb-025": {
+   "tests": [
+    "L6-1",
+    "L6-2"
+   ],
+   "verification": "L6-1, L6-2",
+   "note": "Also unit tested."
+  },
+  "REQ-TblPrmDb-026": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  },
+  "REQ-TblPrmDb-027": {
+   "tests": [],
+   "verification": "Unit test only",
+   "note": "Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test."
+  }
+ },
+ "tests": [
+  {
+   "id": "L0-1",
+   "title": "Marker round trip and downlink",
+   "purpose": "Confirms window markers return unchanged and the telemetry packet carrying the plan's channels arrives.",
+   "covers": [],
+   "covers_note": "",
+   "setup": "cFS started with a power-on reset, GDS attached.",
+   "procedure": [
+    "MARK(10)",
+    "bracket (2 samples)",
+    "MARK(11)"
+   ],
+   "windows": [
+    {
+     "name": "W",
+     "start_id": 10,
+     "end_id": 11,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [],
+   "knobs": [],
+   "evidence": "NoOpStringReceived rows for both markers; 2 or more samples of each plan channel."
+  },
+  {
+   "id": "L0-2",
+   "title": "Image identity",
+   "purpose": "Confirms the running image is built from the manifest's repositories.",
+   "covers": [],
+   "covers_note": "",
+   "setup": "L0-1 passed.",
+   "procedure": [
+    "MARK(12)",
+    "VERSION(ALL)",
+    "bracket (2 samples)",
+    "MARK(13)"
+   ],
+   "windows": [
+    {
+     "name": "W",
+     "start_id": 12,
+     "end_id": 13,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [],
+   "knobs": [],
+   "evidence": "Svc.Version payloads equal the manifest describe strings."
+  },
+  {
+   "id": "L3-1",
+   "title": "Saved parameter survives a processor reset",
+   "purpose": "Shows a saved parameter value is served to its component after a cFE processor reset.",
+   "covers": [
+    "REQ-TblPrmDb-013"
+   ],
+   "covers_note": "",
+   "setup": "Table file absent; power-on reset; TableState EMPTY.",
+   "procedure": [
+    "MARK(30)",
+    "TICKS_PER_COMMAND_PRM_SET(15)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "wait 2 s",
+    "bracket (2 samples)",
+    "MARK(31)",
+    "action: processor_reset (cFE ES restart, processor reset; bench restarts core-cpu1 with --reset PR)",
+    "MARK(32)",
+    "bracket (2 samples)",
+    "MARK(33)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 30,
+     "end_id": 31,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 31,
+     "end_id": 32,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 32,
+     "end_id": 33,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [
+    {
+     "pred": "last(echoCommander.TicksPerCommand) == 15",
+     "text": "15 is the value sent in W1; the build default is 10 (ECHO_COMMANDER_TICKS_PER_COMMAND), so 15 can only come from the table"
+    }
+   ],
+   "knobs": [
+    "set_wrong_value"
+   ],
+   "evidence": "W1: TableState EMPTY. W2: TableState RECOVERED, TicksPerCommand 15, CommandSent events 15 ticks apart."
+  },
+  {
+   "id": "L3-2",
+   "title": "Overwritten parameter survives a processor reset",
+   "purpose": "Shows the latest of two saved values, not the first, is served after a cFE processor reset.",
+   "covers": [
+    "REQ-TblPrmDb-013"
+   ],
+   "covers_note": "",
+   "setup": "L3-1 state (table holds 15).",
+   "procedure": [
+    "MARK(34)",
+    "TICKS_PER_COMMAND_PRM_SET(16)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(17)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "wait 2 s",
+    "bracket (2 samples)",
+    "MARK(35)",
+    "action: processor_reset (cFE ES restart, processor reset; bench restarts core-cpu1 with --reset PR)",
+    "MARK(36)",
+    "bracket (2 samples)",
+    "MARK(37)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 34,
+     "end_id": 35,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 35,
+     "end_id": 36,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 36,
+     "end_id": 37,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [],
+   "knobs": [],
+   "evidence": "W2: TableState RECOVERED, TicksPerCommand 17."
+  },
+  {
+   "id": "L3-3",
+   "title": "Dumped table survives a power-on reset",
+   "purpose": "Shows values dumped to the table file are served after a power-on reset.",
+   "covers": [
+    "REQ-TblPrmDb-012"
+   ],
+   "covers_note": "",
+   "setup": "Table holds 17 (L3-2).",
+   "procedure": [
+    "MARK(40)",
+    "TICKS_PER_COMMAND_PRM_SET(20)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "wait 2 s",
+    "action: tbl_dump (cFE TBL dump of the active table to TABLE_FILE)",
+    "bracket (2 samples)",
+    "MARK(41)",
+    "action: power_on_reset (bench stops core-cpu1 and starts it with --reset PO)",
+    "MARK(42)",
+    "bracket (2 samples)",
+    "MARK(43)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 40,
+     "end_id": 41,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 41,
+     "end_id": 42,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 42,
+     "end_id": 43,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [],
+   "knobs": [
+    "overwrite_after_save"
+   ],
+   "evidence": "W2: TableState FROM_FILE, TicksPerCommand 20."
+  },
+  {
+   "id": "L2-1",
+   "title": "Ground-activated table is served",
+   "purpose": "Shows a table loaded, validated and activated from the ground replaces the stored values.",
+   "covers": [
+    "REQ-TblPrmDb-010",
+    "REQ-TblPrmDb-011"
+   ],
+   "covers_note": "",
+   "setup": "Table holds 20 (L3-3).",
+   "procedure": [
+    "MARK(50)",
+    "action: make_table (independent encoder writes a table file holding TICKS_PER_COMMAND = 33)",
+    "action: tbl_load",
+    "action: tbl_validate",
+    "wait 3 s",
+    "action: tbl_activate",
+    "wait 3 s",
+    "bracket (2 samples)",
+    "MARK(51)",
+    "action: processor_reset (cFE ES restart, processor reset; bench restarts core-cpu1 with --reset PR)",
+    "MARK(52)",
+    "bracket (2 samples)",
+    "MARK(53)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 50,
+     "end_id": 51,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 51,
+     "end_id": 52,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 52,
+     "end_id": 53,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [
+    {
+     "pred": "last(echoCommander.TicksPerCommand) == 33",
+     "text": "the table file is written by the plan's encoder from SDD section 4 (table format), not by the UUT; consumers read parameters at application start, so the value is judged after the reset (SDD section 7)"
+    }
+   ],
+   "knobs": [],
+   "evidence": "W1: one TableUpdated event, TableUpdatedCount +1, TableState FROM_GROUND. W2: TableState RECOVERED, TicksPerCommand 33."
+  },
+  {
+   "id": "L5-1",
+   "title": "Image with too many used slots is rejected",
+   "purpose": "Shows a ground image whose used-slot count exceeds the capacity is not activated.",
+   "covers": [
+    "REQ-TblPrmDb-008"
+   ],
+   "covers_note": "",
+   "setup": "Table holds 33 (L2-1).",
+   "procedure": [
+    "MARK(60)",
+    "TICKS_PER_COMMAND_PRM_SET(21)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "action: make_table_invalid (numUsed = SLOT_CAPACITY + 1)",
+    "action: tbl_load",
+    "action: tbl_validate",
+    "wait 3 s",
+    "action: tbl_activate",
+    "wait 3 s",
+    "bracket (2 samples)",
+    "MARK(61)",
+    "action: processor_reset (cFE ES restart, processor reset; bench restarts core-cpu1 with --reset PR)",
+    "MARK(62)",
+    "bracket (2 samples)",
+    "MARK(63)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 60,
+     "end_id": 61,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 61,
+     "end_id": 62,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 62,
+     "end_id": 63,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [],
+   "knobs": [
+    "overwrite_after_save"
+   ],
+   "evidence": "W1: no TableUpdated event, TableUpdatedCount unchanged, TableState not FROM_GROUND. W2: TicksPerCommand 21."
+  },
+  {
+   "id": "L5-2",
+   "title": "Image with a duplicate ID is rejected",
+   "purpose": "Shows a ground image holding one parameter ID in two used slots is not activated.",
+   "covers": [
+    "REQ-TblPrmDb-008"
+   ],
+   "covers_note": "",
+   "setup": "Table holds 21 (L5-1).",
+   "procedure": [
+    "MARK(64)",
+    "action: make_table_invalid (two used slots with the TICKS_PER_COMMAND ID, values 44 and 45)",
+    "action: tbl_load",
+    "action: tbl_validate",
+    "wait 3 s",
+    "action: tbl_activate",
+    "wait 3 s",
+    "bracket (2 samples)",
+    "MARK(65)",
+    "action: processor_reset (cFE ES restart, processor reset; bench restarts core-cpu1 with --reset PR)",
+    "MARK(66)",
+    "bracket (2 samples)",
+    "MARK(67)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 64,
+     "end_id": 65,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 65,
+     "end_id": 66,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 66,
+     "end_id": 67,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [],
+   "knobs": [],
+   "evidence": "W1: no TableUpdated event. W2: TicksPerCommand 21."
+  },
+  {
+   "id": "L6-1",
+   "title": "No table file at power-on",
+   "purpose": "Shows the component starts with an empty table and default values when the table file is absent.",
+   "covers": [
+    "REQ-TblPrmDb-025"
+   ],
+   "covers_note": "",
+   "setup": "Any.",
+   "procedure": [
+    "MARK(70)",
+    "action: remove_table_file",
+    "bracket (2 samples)",
+    "MARK(71)",
+    "action: power_on_reset (bench stops core-cpu1 and starts it with --reset PO)",
+    "MARK(72)",
+    "bracket (2 samples)",
+    "MARK(73)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 70,
+     "end_id": 71,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 71,
+     "end_id": 72,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 72,
+     "end_id": 73,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [],
+   "knobs": [],
+   "evidence": "W2: TableState EMPTY, TicksPerCommand 10 (build default), TableServiceErrorCount 1."
+  },
+  {
+   "id": "L6-2",
+   "title": "Truncated table file at power-on",
+   "purpose": "Shows a table file cut short is not served and the component starts with an empty table.",
+   "covers": [
+    "REQ-TblPrmDb-025"
+   ],
+   "covers_note": "",
+   "setup": "Any.",
+   "procedure": [
+    "MARK(74)",
+    "action: make_table (TICKS_PER_COMMAND = 55)",
+    "action: truncate_table_file (half the table payload removed)",
+    "bracket (2 samples)",
+    "MARK(75)",
+    "action: power_on_reset (bench stops core-cpu1 and starts it with --reset PO)",
+    "MARK(76)",
+    "bracket (2 samples)",
+    "MARK(77)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 74,
+     "end_id": 75,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 75,
+     "end_id": 76,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 76,
+     "end_id": 77,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [],
+   "knobs": [],
+   "evidence": "W2: TableState EMPTY, TicksPerCommand 10, TableServiceErrorCount 1."
+  },
+  {
+   "id": "L4-1",
+   "title": "Repeated saves",
+   "purpose": "Shows 50 consecutive saves are each stored without a Table Services error.",
+   "covers": [
+    "REQ-TblPrmDb-013"
+   ],
+   "covers_note": "",
+   "setup": "Table loaded.",
+   "procedure": [
+    "MARK(80)",
+    "TICKS_PER_COMMAND_PRM_SET(20)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(21)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(22)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(23)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(24)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(25)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(26)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(27)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(28)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(29)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(30)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(31)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(32)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(33)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(34)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(35)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(36)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(37)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(38)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(39)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(40)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(41)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(42)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(43)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(44)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(45)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(46)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(47)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(48)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(49)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(50)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(51)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(52)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(53)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(54)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(55)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(56)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(57)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(58)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(59)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(60)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(61)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(62)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(63)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(64)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(65)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(66)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(67)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(68)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "TICKS_PER_COMMAND_PRM_SET(69)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "wait 2 s",
+    "bracket (2 samples)",
+    "MARK(81)",
+    "action: processor_reset (cFE ES restart, processor reset; bench restarts core-cpu1 with --reset PR)",
+    "MARK(82)",
+    "bracket (2 samples)",
+    "MARK(83)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 80,
+     "end_id": 81,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 81,
+     "end_id": 82,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 82,
+     "end_id": 83,
+     "reset": false
+    }
+   ],
+   "metrics": [
+    "delta(tblPrmDb.TableServiceErrorCount) == 0"
+   ],
+   "rationale": [
+    {
+     "pred": "delta(tblPrmDb.TableServiceErrorCount) == 0",
+     "text": "write-on-change counter: judged by delta in W1 only; a counter never emitted since boot has delta 0"
+    }
+   ],
+   "knobs": [
+    "set_wrong_value"
+   ],
+   "evidence": "W1: TableServiceErrorCount, TableFullCount unchanged. W2: TicksPerCommand 69."
+  },
+  {
+   "id": "L7-1",
+   "title": "Final state for independent verification",
+   "purpose": "Leaves an activated, dumped table that is served after a power-on reset and can be decoded off-line.",
+   "covers": [
+    "REQ-TblPrmDb-010",
+    "REQ-TblPrmDb-011",
+    "REQ-TblPrmDb-012"
+   ],
+   "covers_note": "",
+   "setup": "Table loaded.",
+   "procedure": [
+    "MARK(90)",
+    "action: make_table (TICKS_PER_COMMAND = 42)",
+    "action: tbl_load",
+    "action: tbl_validate",
+    "wait 3 s",
+    "action: tbl_activate",
+    "wait 3 s",
+    "action: tbl_dump (to TABLE_FILE)",
+    "bracket (2 samples)",
+    "MARK(91)",
+    "action: power_on_reset (bench stops core-cpu1 and starts it with --reset PO)",
+    "MARK(92)",
+    "bracket (2 samples)",
+    "MARK(93)"
+   ],
+   "windows": [
+    {
+     "name": "W1",
+     "start_id": 90,
+     "end_id": 91,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 91,
+     "end_id": 92,
+     "reset": true
+    },
+    {
+     "name": "W2",
+     "start_id": 92,
+     "end_id": 93,
+     "reset": false
+    }
+   ],
+   "metrics": [],
+   "rationale": [],
+   "knobs": [],
+   "evidence": "W1: one TableUpdated event. W2: TableState FROM_FILE, TicksPerCommand 42. The dump file on disk decodes to one used slot, TICKS_PER_COMMAND = 42."
+  }
+ ]
+}
