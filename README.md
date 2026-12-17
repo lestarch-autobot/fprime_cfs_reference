@@ -96,6 +96,24 @@ command`) and the F Prime events / counting channels (`FPrimeApp.echoResponder.*
 the GDS; `test/int/test_raw_cfs_echo.py` checks both. Warning events report mismatches, timeouts and rejected
 commands.
 
+## FATAL handling
+
+A FATAL event of the F Prime application stops only that application: `FPrimeCfs.CfsFatalHandler` writes
+the FATAL event ID to the cFE ES system log, waits one second and calls `CFE_ES_ExitApp`. cFS and the other
+applications keep running. To see it, send `FPrimeApp.fatalTrigger.TRIGGER_FATAL` from the GDS and watch
+the `core-cpu1` console:
+
+```text
+CfsFatalHandler: FATAL 0x10022000 handled; requesting ES exit
+CFE_ES_ExitApp: Application FPRIME_APP called CFE_ES_ExitApp
+CFE_ES 14: Exit Application FPRIME_APP Completed.
+```
+
+`test/int/test_fatal_handler.py` checks this. It stops the F Prime application, so `test/int/conftest.py`
+runs it after every other test, and cFS must be restarted before the next test session. The test reads the
+cFS console output from the file named by `--cfs-console-log=<file>` (default
+`build-artifacts/exe/cpu1/gds-logs/fsw.stdout.log`).
+
 ## Running the F Prime GDS
 
 The F Prime GDS commands through `ci_lab` and receives telemetry from `to_lab` using the
