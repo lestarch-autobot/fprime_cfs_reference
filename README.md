@@ -113,7 +113,7 @@ CFE_ES 14: Exit Application FPRIME_APP Completed.
 runs it after every other test, and cFS must be restarted before the next test session. The test reads the
 cFS console output from the file named by `--cfs-console-log=<file>` (default
 `build-artifacts/exe/cpu1/gds-logs/fsw.stdout.log`); for a local run redirect
-the cFS output there, for example `./core-cpu1 > gds-logs/fsw.stdout.log`).
+the cFS output there, for example `mkdir -p gds-logs && ./core-cpu1 > gds-logs/fsw.stdout.log`.
 
 ## Running the F Prime GDS
 
