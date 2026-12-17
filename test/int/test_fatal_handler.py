@@ -11,8 +11,8 @@ These tests stop the F Prime application: conftest.py orders them last, and the 
 must be restarted before another test session.
 """
 
+import os
 import re
-import subprocess
 import time
 
 import pytest
@@ -27,8 +27,10 @@ EXIT_DELAY_S = 1.0
 # Tolerance of a delay measured from console timestamps: they are cFE time, kept by a clock
 # other than the one that times OS_TaskDelay (a 1.000 s delay was measured as 0.99995 s)
 DELAY_TOLERANCE_S = 0.05
-# CFE_PLATFORM_ES_APP_SCAN_RATE (1000 ms) times CFE_PLATFORM_ES_APP_KILL_TIMEOUT (5 scans),
-# plus the exit delay and a 4 s margin
+# Margin over the measured delay, for a loaded test host
+DELAY_MARGIN_S = 0.25
+# ES deletes a stopped application at its next scan, CFE_PLATFORM_ES_APP_SCAN_RATE (1000 ms)
+# later at most; with the exit delay that is 2 s, and the rest is margin
 EXIT_TIMEOUT_S = 10.0
 # RAW_COMMANDER sends one echo command every 10 s; two periods plus a 5 s margin
 OTHER_APP_TIMEOUT_S = 25.0
@@ -43,8 +45,17 @@ state = {}
 
 def cfs_pids():
     """Process identifiers of the running cFS processes"""
-    result = subprocess.run(["pgrep", "-x", CFS_PROCESS], capture_output=True, text=True, check=False)
-    return [int(pid) for pid in result.stdout.split()]
+    pids = []
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                with open(f"/proc/{entry}/comm", encoding="ascii") as comm:
+                    if comm.read().strip() == CFS_PROCESS:
+                        pids.append(int(entry))
+            except OSError:
+                # The process ended while /proc was listed
+                continue
+    return pids
 
 
 def process_state(pid):
@@ -107,13 +118,16 @@ def fatal(fprime_test_api, cfs_console_log):
     state["offset"] = cfs_console_log.stat().st_size
     fprime_test_api.clear_histories()
     fprime_test_api.send_command(f"{TRIGGER}.TRIGGER_FATAL")
-    # The FATAL event reaches the ground during the exit delay
-    fprime_test_api.assert_event(f"{TRIGGER}.FatalTriggered", timeout=EXIT_TIMEOUT_S)
 
     completed = f"Exit Application {APP} Completed."
     lines = await_console(cfs_console_log, state["offset"], completed, EXIT_TIMEOUT_S)
     assert lines is not None, f"No '{completed}' on the cFS console within {EXIT_TIMEOUT_S} s"
     state["end_offset"] = cfs_console_log.stat().st_size
+    # Not a requirement of the handler: recorded here, checked by its own test. The search
+    # starts at the history cleared before the command, as the event came during the exit
+    state["event_seen"] = bool(
+        fprime_test_api.await_event(f"{TRIGGER}.FatalTriggered", start=0, timeout=EXIT_TIMEOUT_S)
+    )
     state["lines"] = lines
     del state["error"]
     return state
@@ -124,24 +138,34 @@ def test_fatal_stops_application(fprime_test_api, fatal, cfs_console_log):
     lines = fatal["lines"]
     trace = index_of(lines, f"CfsFatalHandler: FATAL 0x{fatal['event_id']:x} handled; requesting ES exit")
     exit_request = index_of(lines, f"Application {APP} called CFE_ES_ExitApp")
-    completed = index_of(lines, f"Exit Application {APP} Completed.")
+    # CFE_ES event 14 is the exit of an application with status APP_ERROR
+    completed = index_of(lines, f"/CFE_ES 14: Exit Application {APP} Completed.")
 
     # FATAL routing: the trace carries the ID of the commanded event, before the exit request
     assert trace < exit_request < completed
     # The handler waited the exit delay before requesting the exit
     waited = console_time(lines[exit_request]) - console_time(lines[trace])
-    assert EXIT_DELAY_S - DELAY_TOLERANCE_S <= waited < EXIT_DELAY_S + 1.0, f"Exit requested {waited:.3f} s after the trace"
+    low = EXIT_DELAY_S - DELAY_TOLERANCE_S
+    high = EXIT_DELAY_S + DELAY_TOLERANCE_S + DELAY_MARGIN_S
+    assert low <= waited <= high, f"Exit requested {waited:.3f} s after the trace"
     # ES stopped the application: the exit request did not return
     assert not any("CFE_ES_ExitApp returned" in line for line in lines)
 
-    # The application is gone: no response to a command, no console output
+    # The application is gone: no response to a command, and no console output of it in a
+    # window that RAW_COMMANDER shows the console was still being written in
     cmd_disp = fprime_test_api.get_mnemonic("Svc.CommandDispatcher")
     fprime_test_api.clear_histories()
     fprime_test_api.send_command(f"{cmd_disp}.CMD_NO_OP")
     time.sleep(SILENCE_S)
     assert not fprime_test_api.get_event_test_history().retrieve(), "The application still sends events"
-    after = read_console(cfs_console_log, fatal["end_offset"])
+    after = await_console(cfs_console_log, fatal["end_offset"], f"/{OTHER_APP} ", OTHER_APP_TIMEOUT_S)
+    assert after is not None, f"No {OTHER_APP} console output within {OTHER_APP_TIMEOUT_S} s of the exit"
     assert not [line for line in after if f"/{APP} " in line], "The application still writes to the console"
+
+
+def test_fatal_event_reaches_ground(fatal):
+    """The FATAL event is downlinked before ES deletes the application"""
+    assert fatal["event_seen"], "The FATAL event did not reach the GDS"
 
 
 def test_cfs_survives_fatal(fatal, cfs_console_log):
@@ -154,5 +178,5 @@ def test_cfs_survives_fatal(fatal, cfs_console_log):
     assert process_state(fatal["pid"]) != "Z", "The cFS process is a zombie"
     # No processor reset or restart of the application followed the exit
     all_lines = read_console(cfs_console_log, fatal["offset"])
-    for text in ("CFE_PSP_Restart", "CFE_ES_Main", f"Restart Application {APP}"):
+    for text in ("CFE_PSP: Exiting cFE", "CFE_ES_Main", f"Restart Application {APP}"):
         assert not any(text in line for line in all_lines), f"Unexpected '{text}' after the FATAL"
