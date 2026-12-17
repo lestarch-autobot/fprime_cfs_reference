@@ -13,16 +13,12 @@
           "last(echoCommander.TicksPerCommand) == 20"
         ],
         "L5-1": [
-          "last(echoCommander.TicksPerCommand) == 21"
+          "last(echoCommander.TicksPerCommand) == 61"
         ]
       },
       "mechanism": "harness stores a second value (planned value plus 100) in the table after the planned PRM_SAVE, so the table and everything copied from it hold a value the plan does not expect",
       "kind": "insert",
-      "ripples_to": {
-        "L5-2": [
-          "last(echoCommander.TicksPerCommand) == 21"
-        ]
-      }
+      "ripples_to": {}
     },
     {
       "name": "set_wrong_value",

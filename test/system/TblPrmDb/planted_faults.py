@@ -34,11 +34,10 @@ def set_wrong_value(test_id, command_name, args):
                          "PRM_SAVE, so the table and everything copied from it hold a value the plan does not expect",
                fails={
                    "L3-3": ["last(echoCommander.TicksPerCommand) == 20"],
-                   "L5-1": ["last(echoCommander.TicksPerCommand) == 21"],
-               },
-               ripples_to={"L5-2": ["last(echoCommander.TicksPerCommand) == 21"]})
+                   "L5-1": ["last(echoCommander.TicksPerCommand) == 61"],
+               })
 def overwrite_after_save(test_id, command_name, args):
     if test_id in ("L3-3", "L5-1") and _is(command_name, PRM_SAVE):
-        value = {"L3-3": 20, "L5-1": 21}[test_id] + 100
+        value = {"L3-3": 20, "L5-1": 61}[test_id] + 100
         return [(command_name, args), (PRM_SET, [value]), (PRM_SAVE, [])]
     return args

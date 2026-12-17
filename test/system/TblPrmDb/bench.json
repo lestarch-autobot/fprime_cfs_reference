@@ -1,0 +1,39 @@
+{
+  "deployment": "",
+  "dictionary": "build-artifacts/exe/Linux/fprime_app/dict/FPrimeDeploymentTopologyDictionary.json",
+  "gds": "fprime-gds -n --dictionary {dictionary} --communication-selection cfs-lab --framing-selection cfs --gui none --logs {logs}",
+  "recorder": "python3 test/system/TblPrmDb/recorder.py --dictionary {dictionary} --logs {logs}",
+  "send": "python3 test/system/TblPrmDb/send.py --dictionary {dictionary} --logs {logs} {command} --arguments {args}",
+  "actions": {
+    "power_on_reset": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} power_on_reset",
+    "processor_reset": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} processor_reset",
+    "remove_table_file": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} remove_table_file",
+    "tbl_load": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} tbl_load",
+    "tbl_validate": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} tbl_validate",
+    "tbl_activate": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} tbl_activate",
+    "tbl_activate_refused": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} tbl_activate_refused",
+    "dump_to_table_file": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} dump_to_table_file",
+    "write_short_table_file_55": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} write_short_table_file 55",
+    "make_table_33": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} make_table 33",
+    "make_table_42": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} make_table 42",
+    "make_table_invalid_V0_LAYOUT": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} make_table_invalid V0_LAYOUT",
+    "tbl_validate_fails_V0_LAYOUT": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} tbl_validate V0_LAYOUT",
+    "make_table_invalid_V1_USED_COUNT": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} make_table_invalid V1_USED_COUNT",
+    "tbl_validate_fails_V1_USED_COUNT": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} tbl_validate V1_USED_COUNT",
+    "make_table_invalid_V2_VALUE_SIZE": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} make_table_invalid V2_VALUE_SIZE",
+    "tbl_validate_fails_V2_VALUE_SIZE": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} tbl_validate V2_VALUE_SIZE",
+    "make_table_invalid_V3_DUPLICATE_ID": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} make_table_invalid V3_DUPLICATE_ID",
+    "tbl_validate_fails_V3_DUPLICATE_ID": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} tbl_validate V3_DUPLICATE_ID",
+    "expect_dump_23": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} expect_dump 23",
+    "expect_dump_43": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} expect_dump 43"
+  },
+  "timeouts": {
+    "gds_start_s": 10,
+    "recorder_start_s": 3,
+    "send_s": 60,
+    "command_s": 30,
+    "power_on_reset_s": 90,
+    "processor_reset_s": 120
+  },
+  "notes": "Relative paths only: run from the root of fprime_cfs_reference after `make` (native cpu1 build), with the fprime-venv active. The bench actions supervise one core-cpu1 process (console in {logs}/cfs-console.log, pid in {logs}/cfs.pid) and send cFE ES and TBL commands to ci_lab on UDP 1234; an action exits non-zero when the cFS console does not confirm it. Start cFS with the power_on_reset action before the GDS. No flash or dump line: the image is a host executable. The recorder is recorder.py: it runs `fprime-cli events` and rewrites the time field of each log line into the form the harness exports. The sender is send.py: it resolves `<instance>.<command>` to the full dictionary name and calls `fprime-cli command-send`."
+}
