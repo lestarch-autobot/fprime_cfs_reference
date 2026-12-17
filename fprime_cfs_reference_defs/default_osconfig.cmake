@@ -33,3 +33,15 @@
 # module cannot be loaded or a file cannot be opened for some reason.
 #
 set(OSAL_CONFIG_DEBUG_PRINTF TRUE)
+
+#
+# OSAL_CONFIG_MAX_MUTEXES / OSAL_CONFIG_MAX_CONDVARS
+# --------------------------------------------------
+#
+# F Prime's Os::Mutex and Os::ConditionVariable are OSAL objects (fprime_cfs Os_Mutex_Cfs). Every F Prime
+# queue holds 1 mutex and 2 condition variables, and components and tasks hold further mutexes, so the OSAL
+# defaults (20 mutexes, 4 condition variables) are too small. See "OSAL object limits" in
+# libs/fprime_cfs/FPrimeCfs/Os/Cfs/docs/osal-services-sdd.md for how to size these.
+#
+set(OSAL_CONFIG_MAX_MUTEXES 128)
+set(OSAL_CONFIG_MAX_CONDVARS 64)
