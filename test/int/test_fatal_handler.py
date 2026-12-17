@@ -124,7 +124,7 @@ def fatal(fprime_test_api, cfs_console_log):
     state["offset"] = cfs_console_log.stat().st_size
     fprime_test_api.clear_histories()
     fprime_test_api.send_command(f"{TRIGGER}.TRIGGER_FATAL")
-    state["commanded"] = True
+    state.update(commanded=True, lines=None, end_offset=state["offset"], event_seen=False)
 
     # None when ES did not report the end of the exit
     state["lines"] = await_console(
@@ -144,7 +144,10 @@ def test_fatal_stops_application(fprime_test_api, fatal, cfs_console_log):
     lines = fatal["lines"]
     assert lines is not None, f"ES did not complete the exit of {APP} within {EXIT_TIMEOUT_S} s"
     trace = index_of(lines, f"CfsFatalHandler: FATAL 0x{fatal['event_id']:x} handled; requesting ES exit")
-    exit_request = index_of(lines, f"Application {APP} called CFE_ES_ExitApp")
+    # The first such line is the handler's; the main task may add its own during the exit
+    exit_text = f"Application {APP} called CFE_ES_ExitApp"
+    assert any(exit_text in line for line in lines), f"No console line with '{exit_text}'"
+    exit_request = next(index for index, line in enumerate(lines) if exit_text in line)
     # CFE_ES event 14 is the exit of an application with status APP_ERROR
     completed = index_of(lines, f"/CFE_ES 14: Exit Application {APP} Completed.")
 
