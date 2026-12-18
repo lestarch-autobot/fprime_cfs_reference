@@ -78,7 +78,8 @@ make install
 > [!NOTE]
 > The F Prime application's rate groups are driven by a 1 Hz tick message (command MID `0x1890`,
 > APID `0x090`) published by the `sch_lab` scheduler app included in this system. The schedule is
-> configured in `fprime_cfs_reference_defs/tables/cpu1_sch_lab_table.c`.
+> configured in `fprime_cfs_reference_defs/tables/cpu1_sch_lab_table.c`, which also sends the Table Services
+> housekeeping request that writes a commanded table dump to its file.
 
 The build is installed in `build-artifacts/exe/cpu1/`. You can run the reference system using the following command:
 
@@ -95,6 +96,10 @@ ground. Watch the EVS events on the `core-cpu1` console (`RAW_COMMANDER ... matc
 command`) and the F Prime events / counting channels (`FPrimeApp.echoResponder.*`, `FPrimeApp.echoCommander.*`) in
 the GDS; `test/int/test_raw_cfs_echo.py` checks both. Warning events report mismatches, timeouts and rejected
 commands.
+
+F Prime parameters are stored in a cFE table by `FPrimeCfs::TblPrmDb`; see "Parameters" in
+`apps/fprime_app/FPrimeDeployment/README.md`. `test/int/test_tbl_prm_db.py` sets and saves a parameter, and
+`test/system/TblPrmDb` holds the system test plan (table dump, resets, ground table loads).
 
 ## FATAL handling
 
