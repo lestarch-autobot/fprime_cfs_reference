@@ -21,6 +21,7 @@ cleanup() {
     # The recorder gets time to copy the last rows before it and the GDS are killed
     if [ -n "$RECORDER" ]; then
         kill -INT -- -$RECORDER 2> /dev/null && timeout 15 tail --pid=$RECORDER -f /dev/null
+        kill -KILL -- -$RECORDER 2> /dev/null
         wait $RECORDER || echo "run.sh: recorder status $? (see $RAW/recorder.out and recorder-summary.txt)" >&2
     fi
     [ -n "$GDS" ] && kill -INT -- -$GDS 2> /dev/null && timeout 5 tail --pid=$GDS -f /dev/null
