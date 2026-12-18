@@ -106,7 +106,7 @@
   "7. 2026-12-17 designer — the checks live in `stimulus/test_plan.py`; cFE-side confirmation is a failing bench action (test-design review TD-01, TD-02).",
   "8. 2026-12-17 designer — the table is registered double-buffered and a dump used as `TABLE_FILE` gets a ground correction of its header (cFE 7.0.1 behavior, SDD section 7).",
   "9. 2026-12-17 designer — command completeness counts `OpCodeCompleted`, not `OpCodeDispatched`: this deployment logs Dispatched before a command's own events and Completed after them, so the Completed rows of a window's marker commands fall inside the window the harness slices.",
-  "10. 2026-12-17 designer — `OpCodeError` is a named check (in ABS), not a completeness rule: a set the UUT wrongly rejects must FAIL, not be UNVERIFIED (system-test review ST-05).",
+  "10. 2026-12-17 designer — `OpCodeError` is a named check (in ABS). It cannot decide a verdict: a command that ends in `OpCodeError` fails the completeness rule first (UNVERIFIED), and `setPrm` returns no status, so the UUT cannot cause one (system-test review ST-05, ST-15).",
   "11. 2026-12-17 designer — the reset type is taken from cFE ES console lines, not from the PSP banner that echoes the bench's own `--reset` argument (system-test review ST-02)."
  ],
  "requirements": {

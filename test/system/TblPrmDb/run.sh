@@ -19,7 +19,10 @@ GDS=
 RECORDER=
 cleanup() {
     # The recorder gets time to copy the last rows before it and the GDS are killed
-    [ -n "$RECORDER" ] && kill -INT -- -$RECORDER 2> /dev/null && timeout 15 tail --pid=$RECORDER -f /dev/null
+    if [ -n "$RECORDER" ]; then
+        kill -INT -- -$RECORDER 2> /dev/null && timeout 15 tail --pid=$RECORDER -f /dev/null
+        wait $RECORDER || echo "run.sh: recorder status $? (see $RAW/recorder.out and recorder-summary.txt)" >&2
+    fi
     [ -n "$GDS" ] && kill -INT -- -$GDS 2> /dev/null && timeout 5 tail --pid=$GDS -f /dev/null
     for group in $RECORDER $GDS; do kill -KILL -- -$group 2> /dev/null; done
     $BENCH stop
@@ -33,7 +36,7 @@ setsid fprime-gds -n --dictionary $DICT --communication-selection cfs-lab --fram
     --logs "$RAW" > "$RAW/gds.out" 2>&1 &
 GDS=$!
 sleep 10
-setsid python3 $P/recorder.py --dictionary $DICT --logs "$RAW" > /dev/null 2>&1 &
+setsid python3 $P/recorder.py --dictionary $DICT --logs "$RAW" > "$RAW/recorder.out" 2>&1 &
 RECORDER=$!
 sleep 3
 # fth refuses a stimulus directory that holds __pycache__

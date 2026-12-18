@@ -57,6 +57,7 @@ RESET_ARGUMENTS = {"PO": "PO", "PR": "PR"}
 # bench passes, so it is not used.
 ES_PROCESSOR_RESET_COMMANDED = "CFE_ES_ResetCFE: PROCESSOR RESET called from CFE_ES_ResetCFE (Commanded)"
 ES_POWER_ON_START = "CFE_ES_SetupResetVariables: POWER ON RESET"
+EVS_LOG_RESTORED = "CFE_EVS_EarlyInit: Event Log restored"
 
 
 def encode_table(slots, num_used=None, capacity=SLOT_CAPACITY, value_size=SLOT_VALUE_SIZE, id_size=ID_SIZE):
@@ -321,7 +322,9 @@ def action_power_on_reset(bench, _):
 
 def action_processor_reset(bench, _):
     offset = bench.processor_reset()
-    assert ES_POWER_ON_START not in bench.console_since(offset), "cFE ES started with a power-on reset"
+    console = bench.console_since(offset)
+    assert ES_POWER_ON_START not in console, "cFE ES started with a power-on reset"
+    assert EVS_LOG_RESTORED in console, "cFE EVS did not restore its log, as it does after a processor reset"
 
 
 def action_stop(bench, _):

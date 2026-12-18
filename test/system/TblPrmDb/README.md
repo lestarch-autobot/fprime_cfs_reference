@@ -18,7 +18,7 @@ System test plan and harness for `FPrimeCfs::TblPrmDb` in the reference deployme
 
 ```bash
 fth verify-plan test/system/TblPrmDb/plan.json --tests test/system/TblPrmDb/stimulus --bench test/system/TblPrmDb/bench.json
-python3 -m pytest -p no:cacheprovider test/system/TblPrmDb/checks
+python3 -B -m pytest -p no:cacheprovider test/system/TblPrmDb/checks
 test/system/TblPrmDb/run.sh /tmp/tblprmdb-run
 ```
 
