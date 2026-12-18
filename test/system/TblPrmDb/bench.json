@@ -25,6 +25,8 @@
     "make_table_invalid_V3_DUPLICATE_ID": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} make_table_invalid V3_DUPLICATE_ID",
     "tbl_validate_fails_V3_DUPLICATE_ID": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} tbl_validate V3_DUPLICATE_ID",
     "expect_dump_23": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} expect_dump 23",
+    "expect_dump_33": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} expect_dump 33",
+    "expect_dump_34": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} expect_dump 34",
     "expect_dump_43": "python3 test/system/TblPrmDb/bench.py --exe-dir build-artifacts/exe/cpu1 --logs {logs} expect_dump 43"
   },
   "timeouts": {

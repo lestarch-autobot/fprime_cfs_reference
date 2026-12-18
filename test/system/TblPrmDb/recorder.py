@@ -22,6 +22,8 @@ from pathlib import Path
 LINE = re.compile(r"^[^,]*,(\((\d+)\((\d+)\)-(\d+):(\d+)\),.*)$")
 LOGS = ("event.log", "channel.log")
 POLL_S = 0.1
+# Time the GDS CLI gets to write its logs after an interrupt
+CLI_EXIT_S = 5
 
 
 def rewritten(line):
@@ -32,10 +34,11 @@ def rewritten(line):
     return f"TB_PROC_TIME: {int(match.group(4))}.{int(match.group(5)):06d}s, context={match.group(3)},{match.group(1)}"
 
 
-def copy_new_lines(source_dir, offsets, outputs):
-    """Rewrite the complete lines appended to the GDS logs since the last call"""
+def copy_new_lines(source_dir, offsets, outputs, unmatched):
+    """Rewrite the complete lines appended to the GDS logs since the last call; count the lines that are not rows"""
     for name in LOGS:
         sources = sorted(source_dir.glob(f"*/{name}"))
+        assert len(sources) <= 1, f"more than one GDS log directory holds {name}: {sources}"
         if not sources:
             continue
         with open(sources[0], "rb") as source:
@@ -47,6 +50,8 @@ def copy_new_lines(source_dir, offsets, outputs):
             row = rewritten(line)
             if row is not None:
                 outputs[name].write(row + "\n")
+            elif line.strip():
+                unmatched[name] += 1
         outputs[name].flush()
 
 
@@ -62,6 +67,7 @@ def main():
     output_dir.mkdir(parents=True)
     outputs = {name: open(output_dir / name, "w", encoding="utf-8") for name in LOGS}
     offsets = {name: 0 for name in LOGS}
+    unmatched = {name: 0 for name in LOGS}
     cli = subprocess.Popen(
         ["fprime-cli", "events", "--dictionary", arguments.dictionary, "--logs", str(source_dir)],
         stdout=subprocess.DEVNULL,
@@ -71,16 +77,25 @@ def main():
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: stopping.append(True))
     while not stopping and cli.poll() is None:
-        copy_new_lines(source_dir, offsets, outputs)
+        copy_new_lines(source_dir, offsets, outputs, unmatched)
         time.sleep(POLL_S)
-    if cli.poll() is None:
+    interrupted = cli.poll() is None
+    if interrupted:
         cli.send_signal(signal.SIGINT)
         try:
-            cli.wait(20)
+            cli.wait(CLI_EXIT_S)
         except subprocess.TimeoutExpired:
             cli.kill()
-    copy_new_lines(source_dir, offsets, outputs)
-    return 0
+            cli.wait()
+    copy_new_lines(source_dir, offsets, outputs, unmatched)
+    # Every line the GDS logged is either copied or counted here: a record is never shortened silently
+    (output_dir / "recorder-summary.txt").write_text(
+        "".join(f"{name}: {count} lines not copied (not a log row)\n" for name, count in unmatched.items())
+        + f"fprime-cli events exit status: {cli.returncode}{' (stopped by the recorder)' if interrupted else ''}\n",
+        encoding="utf-8",
+    )
+    # The CLI ending by itself means the recording stopped early
+    return 0 if interrupted and not any(unmatched.values()) else 1
 
 
 if __name__ == "__main__":

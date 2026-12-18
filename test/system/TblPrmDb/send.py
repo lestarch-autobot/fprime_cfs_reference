@@ -8,7 +8,8 @@ while fprime-testing-harness v0.1.2 names commands `<instance>.<command>` under 
 
 The marker command `cmdDisp.CMD_NO_OP_STRING` takes a string, so the GDS logs its argument as `['10']`; the
 harness matches a marker command by an integer argument, so the sender rewrites that one argument list to `[10]`
-in the command log it has just produced. No other command and no other field is rewritten.
+in the command log it has just produced, keeping the GDS's own file beside it as `command.log.orig`. No other
+command and no other field is rewritten.
 
     python3 send.py --dictionary <dictionary.json> --logs <dir> <command> [--arguments ...]
 """
@@ -18,20 +19,28 @@ import json
 import re
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 MARKER = "cmdDisp.CMD_NO_OP_STRING"
 MARKER_ARGUMENT = re.compile(r"\['(\d+)'\]$")
 
 
-def number_marker_argument(logs, started):
-    """Rewrite the marker's quoted argument as an integer in the command logs written since `started`"""
-    for log in Path(logs).glob("fprime-cli-*/command.log"):
-        if log.stat().st_mtime < started:
+def log_sizes(logs):
+    return {log: log.stat().st_size for log in Path(logs).glob("fprime-cli-*/command.log")}
+
+
+def number_marker_argument(logs, before):
+    """Rewrite the marker's quoted argument as an integer in the rows this send appended to a command log; the rows
+    as the GDS wrote them are appended to `command.log.orig` beside it"""
+    for log, size in log_sizes(logs).items():
+        start = before.get(log, 0)
+        if size <= start:
             continue
-        lines = [MARKER_ARGUMENT.sub(r"[\1]", line) for line in log.read_text(encoding="utf-8").splitlines()]
-        log.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+        data = log.read_bytes()
+        with open(log.with_name("command.log.orig"), "ab") as original:
+            original.write(data[start:])
+        rows = [MARKER_ARGUMENT.sub(r"[\1]", row) for row in data[start:].decode("utf-8").splitlines()]
+        log.write_bytes(data[:start] + "".join(row + "\n" for row in rows).encode("utf-8"))
 
 
 def main():
@@ -48,10 +57,10 @@ def main():
         print(f"send: '{arguments.command}' names {len(matches)} commands of the dictionary", file=sys.stderr)
         return 2
     line = ["fprime-cli", "command-send", "--dictionary", arguments.dictionary, "--logs", arguments.logs, matches[0]]
-    started = time.time() - 1
+    before = log_sizes(arguments.logs)
     status = subprocess.run(line + ["--arguments"] + arguments.arguments, check=False).returncode
     if matches[0].endswith("." + MARKER):
-        number_marker_argument(arguments.logs, started)
+        number_marker_argument(arguments.logs, before)
     return status
 
 

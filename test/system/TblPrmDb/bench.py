@@ -4,7 +4,7 @@ Bench for the TblPrmDb system tests: supervises the native cFS process (start, c
 restart), sends raw cFE commands to ci_lab, and encodes/decodes TblPrmDb table files independently of the
 flight code.
 
-Used as a module by the GDS test suite (gds/) and as a command line by the bench actions of bench.json:
+Used as a command line by the bench actions of bench.json:
 
     python3 bench.py --exe-dir <build-artifacts/exe/cpu1> --logs <dir> <action> [argument]
 
@@ -53,7 +53,10 @@ TABLE_SIZE = 16 + SLOT_CAPACITY * SLOT_SIZE
 CFE_FS_HEADER_SIZE = 64
 CFE_TBL_HEADER_SIZE = 12 + CFE_MISSION_TBL_MAX_FULL_NAME_LEN
 RESET_ARGUMENTS = {"PO": "PO", "PR": "PR"}
-RESET_BANNERS = {"PO": "Starting the cFE with a POWER ON reset", "PR": "Starting the cFE with a PROCESSOR reset"}
+# Reset evidence from cFE ES. The PSP line "Starting the cFE with a ... reset" only echoes the --reset argument the
+# bench passes, so it is not used.
+ES_PROCESSOR_RESET_COMMANDED = "CFE_ES_ResetCFE: PROCESSOR RESET called from CFE_ES_ResetCFE (Commanded)"
+ES_POWER_ON_START = "CFE_ES_SetupResetVariables: POWER ON RESET"
 
 
 def encode_table(slots, num_used=None, capacity=SLOT_CAPACITY, value_size=SLOT_VALUE_SIZE, id_size=ID_SIZE):
@@ -157,8 +160,10 @@ class Bench:
         offset = self.console_size()
         self.cfe_command(CFE_ES_CMD_MID, CFE_ES_RESET_PR_COUNT_CC)
         self.wait_console("Set Processor Reset Count to Zero", offset, 10)
+        command_offset = self.console_size()
         self.cfe_command(CFE_ES_CMD_MID, CFE_ES_RESTART_CC, struct.pack("<H", CFE_PSP_RST_TYPE_PROCESSOR))
         self.wait_exit(30)
+        assert ES_PROCESSOR_RESET_COMMANDED in self.console_since(command_offset), "cFS exited without a commanded processor reset"
         return self.start("PR")
 
     def pid(self):
@@ -311,12 +316,12 @@ def expect_dump(bench, cfs_path, ticks):
 
 def action_power_on_reset(bench, _):
     offset = bench.power_on_reset()
-    assert RESET_BANNERS["PO"] in bench.console_since(offset)
+    assert ES_POWER_ON_START in bench.console_since(offset), "cFE ES did not start with a power-on reset"
 
 
 def action_processor_reset(bench, _):
     offset = bench.processor_reset()
-    assert RESET_BANNERS["PR"] in bench.console_since(offset)
+    assert ES_POWER_ON_START not in bench.console_since(offset), "cFE ES started with a power-on reset"
 
 
 def action_stop(bench, _):

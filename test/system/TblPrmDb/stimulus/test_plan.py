@@ -18,8 +18,8 @@ PRM_SET = "echoCommander.TICKS_PER_COMMAND_PRM_SET"
 PRM_SAVE = "echoCommander.TICKS_PER_COMMAND_PRM_SAVE"
 VERSION = "version.VERSION"
 
-STD = "STD"  # plan.json std_complete: markers, every command completed, no dispatcher error, 2 or more samples
-ABS = "ABS"  # plan.json abs.ABS: no set discarded by TblPrmDb
+STD = "STD"  # plan.json std_complete: markers, every command completed, 2 or more samples
+ABS = "ABS"  # plan.json abs.ABS: no set discarded by TblPrmDb, no command error
 DEFAULT_TICKS = 10  # ECHO_COMMANDER_TICKS_PER_COMMAND
 # SDD section 7: a saved set is stored within one rate-group period (1 s in the reference); allow two
 STORE_WAIT_S = 2
@@ -27,6 +27,8 @@ STORE_WAIT_S = 2
 TICK_WAIT_S = 3
 # The GDS logs each 1 Hz sample twice: 6 rows are 3 samples
 BRACKET_ROWS = 6
+# The telemetry packet is sent when a channel changes and otherwise every 10 s: 3 samples can take 30 s
+BRACKET_TIMEOUT_S = 60
 RULES = ("V0_LAYOUT", "V1_USED_COUNT", "V2_VALUE_SIZE", "V3_DUPLICATE_ID")
 
 
@@ -44,7 +46,7 @@ UNCHANGED = f"{TICKS} unchanged"
 
 
 def bracket(bench):
-    bench.wait_samples(STATE, BRACKET_ROWS)
+    bench.wait_samples(STATE, BRACKET_ROWS, BRACKET_TIMEOUT_S)
 
 
 def save(send, ticks):
@@ -153,6 +155,7 @@ def test_L2_1(window, send, bench, check, require):
         bench.action("tbl_validate")
         bench.action("tbl_activate")
         bench.wait(TICK_WAIT_S)
+        bench.action("expect_dump_33")
         bracket(bench)
         check(ABS)
         check(f"event {DB}.TableUpdated count == 1")
@@ -160,8 +163,18 @@ def test_L2_1(window, send, bench, check, require):
         check(f"last({STATE}) == FROM_GROUND")
         # Components read parameters at start-up only: the value in use is unchanged until the restart
         check(UNCHANGED, unchanged(TICKS))
-    reset_window(window, bench, check, require, 51, "processor_reset", "RECOVERED")
-    served_window(window, bench, check, require, 52, 33, "RECOVERED")
+    with window(51, 52):
+        require(STD)
+        bracket(bench)
+        # A set after the activation is stored in the activated table, not in the buffer it replaced
+        save(send, 34)
+        bench.wait(STORE_WAIT_S)
+        bench.action("expect_dump_34")
+        bracket(bench)
+        check(ABS)
+        check(f"last({STATE}) == FROM_GROUND")
+    reset_window(window, bench, check, require, 52, "processor_reset", "RECOVERED")
+    served_window(window, bench, check, require, 53, 34, "RECOVERED")
 
 
 def invalid_image(window, send, bench, check, require, start, rule, saved):

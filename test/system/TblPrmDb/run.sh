@@ -15,6 +15,17 @@ RAW=$RUN/record/raw
 DICT=build-artifacts/exe/Linux/fprime_app/dict/FPrimeDeploymentTopologyDictionary.json
 BENCH="python3 $P/bench.py --exe-dir build-artifacts/exe/cpu1 --logs $RAW"
 mkdir -p "$RAW" "$RUN/runner"
+GDS=
+RECORDER=
+cleanup() {
+    # The recorder gets time to copy the last rows before it and the GDS are killed
+    [ -n "$RECORDER" ] && kill -INT -- -$RECORDER 2> /dev/null && timeout 15 tail --pid=$RECORDER -f /dev/null
+    [ -n "$GDS" ] && kill -INT -- -$GDS 2> /dev/null && timeout 5 tail --pid=$GDS -f /dev/null
+    for group in $RECORDER $GDS; do kill -KILL -- -$group 2> /dev/null; done
+    $BENCH stop
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 $BENCH stop
 $BENCH remove_table_file
 $BENCH power_on_reset || exit 1
@@ -29,9 +40,4 @@ sleep 3
 PYTHONDONTWRITEBYTECODE=1 python3 -P -m pytest $P/stimulus -p fth.pytest_plugin -p no:cacheprovider -q \
     --junitxml="$RUN/runner/junit.xml" -o junit_family=xunit1 \
     --fth-plan=$P/plan.json --fth-run-dir="$RUN" --fth-bench=$P/bench.json "$@"
-STATUS=$?
-kill -INT -- -$RECORDER -$GDS
-sleep 5
-kill -KILL -- -$RECORDER -$GDS 2> /dev/null
-$BENCH stop
-exit $STATUS
+exit $?

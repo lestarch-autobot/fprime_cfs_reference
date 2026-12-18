@@ -78,7 +78,8 @@ make install
 > [!NOTE]
 > The F Prime application's rate groups are driven by a 1 Hz tick message (command MID `0x1890`,
 > APID `0x090`) published by the `sch_lab` scheduler app included in this system. The schedule is
-> configured in `fprime_cfs_reference_defs/tables/cpu1_sch_lab_table.c`.
+> configured in `fprime_cfs_reference_defs/tables/cpu1_sch_lab_table.c`, which also sends the Table Services
+> housekeeping request that writes a commanded table dump to its file.
 
 The build is installed in `build-artifacts/exe/cpu1/`. You can run the reference system using the following command:
 

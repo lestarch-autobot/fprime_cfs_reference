@@ -8,7 +8,9 @@
  },
  "event_patterns": {
   "cmdDisp.NoOpStringReceived": "Received a NO-OP string=(?P<id>\\d+)$",
-  "tblPrmDb.TableUpdated": "Parameter table updated by Table Services$"
+  "tblPrmDb.TableUpdated": "Parameter table updated by Table Services$",
+  "cmdDisp.OpCodeDispatched": "Opcode (?P<opCode>0x[0-9a-fA-F]+) dispatched to port \\d+$",
+  "cmdDisp.OpCodeCompleted": "Opcode (?P<opCode>0x[0-9a-fA-F]+) completed$"
  },
  "packets": {
   "Prm": [
@@ -24,14 +26,14 @@
  "std_complete": [
   "both markers present",
   "commands_sent == count(event cmdDisp.OpCodeCompleted)",
-  "event cmdDisp.OpCodeError count == 0",
   "Prm samples >= 2"
  ],
  "abs": {
   "ABS": [
    "event tblPrmDb.TableFull count == 0",
    "event tblPrmDb.ValueTooLarge count == 0",
-   "event tblPrmDb.TableNotLoaded count == 0"
+   "event tblPrmDb.TableNotLoaded count == 0",
+   "event cmdDisp.OpCodeError count == 0"
   ]
  },
  "helpers_module": "planted_faults.py",
@@ -74,7 +76,7 @@
  },
  "final_state": {
   "accepted_evidence": "L7-1 dump file decoded by the bench",
-  "rationale": "In L7-1 W2 the component stores 43 itself; Table Services dumps the table to `cf/prm_dump.tbl` and the bench decodes it with its own decoder (written from SDD section 4, not from the UUT), requiring the build's layout fields and one used slot, TICKS_PER_COMMAND = 43. The file stays on disk."
+  "rationale": "In L7-1 W2 the component stores 43 itself; Table Services dumps the table to `cf/prm_dump.tbl` and the bench decodes it with its own decoder (written from SDD section 4, not from the UUT), requiring the build's layout fields and one used slot, TICKS_PER_COMMAND = 43. The file stays on disk. The deciding evidence is the bench action expect_dump_43: a wrong dump makes L7-1 UNVERIFIED, not FAIL."
  },
  "levels": [
   "L0 provenance/feasibility · L2 functional · L3 persistence/reset · L4 endurance · L5 fault paths · L6 negative controls · L7 final state for independent verification."
@@ -82,13 +84,17 @@
  "not_covered": [
   "- REQ-021 (whole values for gets concurrent with table changes): not reachable in the system deployment; threaded unit test.",
   "- Table Services error handling (REQ-016 to REQ-020), table full (REQ-014), value too large (REQ-015), invalid recovered table (REQ-007): not plantable on this bench; unit tests.",
-  "- Start-up events (`TableLoaded`, `TableServiceError` of a failed file load) are emitted before telemetry output is enabled; the plan reads the standing channels `TableState` and `TableServiceErrorCount` instead. The cFS console log shows the same events through `EvsMirror`; the GDS suite (`gds/`) asserts them there.",
+  "- Start-up events (`TableLoaded`, `TableServiceError` of a failed file load) are emitted before telemetry output is enabled; the plan reads the standing channels `TableState` and `TableServiceErrorCount` instead. The cFS console log, kept in the run's raw record, shows the same events through `EvsMirror`.",
   "- Half-written slot in a dump taken during a set (SDD section 7): documented operator constraint, not a requirement; not tested.",
   "- Real flight hardware resets: the bench is the native simulation; processor and power-on resets are the PSP's `--reset PR` / `--reset PO` starts.",
   "- cFE Table Services events (load, validation result, activation, dump) are not in the GDS record: a bench action reads them on the cFS console and fails when one is absent, which makes the test UNVERIFIED rather than FAIL. The console log is kept in the run's raw record.",
   "- A dump file used as `TABLE_FILE` without the ground correction of its header (SDD section 7): cFE 7.0.1 rejects it; not a requirement of the component.",
-  "- A saved value that is not dumped is lost at a power-on reset (SDD section 7): shown by the GDS suite (`gds/`), not by a plan test.",
-  "- Run for record (`fth deliver`, `fth rfr`): not performed. The plan was run in development with the pytest plugin; `bench.json` has no flash line because the image is a host executable."
+  "- A saved value that is not dumped is lost at a power-on reset (SDD section 7): not shown by a plan test.",
+  "- Run for record (`fth deliver`, `fth rfr`): not performed. The plan was run in development with the pytest plugin; `bench.json` has no flash line because the image is a host executable.",
+  "- Gets served from a ground-activated table before the next restart (REQ-010): the deployment has no component that reads a parameter after start-up; unit test `TickActivates`. L2-1 W2 shows a set stored in the activated table.",
+  "- Planted faults reach only the `PRM_SET`/`PRM_SAVE` stream (L3-1, L3-3, L4-1, L5-1): fth v0.1.2 plants on commands, not on bench actions, so the sensitivity of the checks of L2-1, L7-1, L6-1, L6-2 and L5-2 to L5-4 is not demonstrated by a planted fault.",
+  "- Test order: the tests run in plan order in one session. L5-x W1 expects the state `RECOVERED` left by the processor reset of the preceding test; only L3-1 and L6-x set their own start state.",
+  "- L4-1 observes the last of the 50 saves (after the reset) and the error counters, not each of the 49 earlier stores."
  ],
  "decision_log": [
   "1. 2026-12-17 designer — deployment = reference system deployment plus one demonstration parameter in `EchoCommander`; no harness component. Settled under the requester's standing instruction of 2026-12-17 (no further gates).",
@@ -99,7 +105,9 @@
   "6. 2026-12-17 designer — each L5 test saves its own value, so a planted fault on L5-1 does not ripple to another REQ-008 test (test-design review TD-06).",
   "7. 2026-12-17 designer — the checks live in `stimulus/test_plan.py`; cFE-side confirmation is a failing bench action (test-design review TD-01, TD-02).",
   "8. 2026-12-17 designer — the table is registered double-buffered and a dump used as `TABLE_FILE` gets a ground correction of its header (cFE 7.0.1 behavior, SDD section 7).",
-  "9. 2026-12-17 designer — command completeness counts `OpCodeCompleted`, not `OpCodeDispatched`: this deployment logs Dispatched before a command's own events and Completed after them, so the Completed rows of a window's marker commands fall inside the window the harness slices."
+  "9. 2026-12-17 designer — command completeness counts `OpCodeCompleted`, not `OpCodeDispatched`: this deployment logs Dispatched before a command's own events and Completed after them, so the Completed rows of a window's marker commands fall inside the window the harness slices.",
+  "10. 2026-12-17 designer — `OpCodeError` is a named check (in ABS), not a completeness rule: a set the UUT wrongly rejects must FAIL, not be UNVERIFIED (system-test review ST-05).",
+  "11. 2026-12-17 designer — the reset type is taken from cFE ES console lines, not from the PSP banner that echoes the bench's own `--reset` argument (system-test review ST-02)."
  ],
  "requirements": {
   "REQ-TblPrmDb-001": {
@@ -145,7 +153,7 @@
     "L5-4"
    ],
    "verification": "L5-1, L5-2, L5-3, L5-4",
-   "note": "Also unit tested."
+   "note": "Also unit tested. The validation status Table Services reports is read on the cFS console by the bench action tbl_validate_fails_<rule>: a wrong status makes the test UNVERIFIED, not FAIL. The named checks judge that the image is not activated and the saved value survives."
   },
   "REQ-TblPrmDb-009": {
    "tests": [],
@@ -158,7 +166,7 @@
     "L7-1"
    ],
    "verification": "L2-1, L7-1",
-   "note": ""
+   "note": "The deployment's components read parameters at start-up only, so the served value is seen after a restart. Without a restart, L2-1 W2 saves a value after the activation and Table Services dumps it from the active table: a component still holding the replaced buffer would not store it there. Gets on the activated buffer before a restart: unit test TickActivates."
   },
   "REQ-TblPrmDb-011": {
    "tests": [
@@ -496,8 +504,8 @@
   },
   {
    "id": "L2-1",
-   "title": "Ground-activated table is served after restart",
-   "purpose": "Shows a table loaded, validated and activated from the ground is announced and is served after the next restart.",
+   "title": "Ground-activated table is served",
+   "purpose": "Shows a table loaded, validated and activated from the ground is announced, stores a later set, and is served after the next restart.",
    "covers": [
     "REQ-TblPrmDb-010",
     "REQ-TblPrmDb-011"
@@ -512,15 +520,23 @@
     "action: tbl_validate (cFE TBL validate; console confirms a successful validation)",
     "action: tbl_activate (cFE TBL activate; console confirms the update)",
     "wait 3 s",
+    "action: expect_dump_33 (cFE TBL dump; the bench decodes the file and requires one used slot holding 33)",
     "bracket (3 samples)",
     "MARK(51)",
+    "bracket (3 samples)",
+    "TICKS_PER_COMMAND_PRM_SET(34)",
+    "TICKS_PER_COMMAND_PRM_SAVE()",
+    "wait 2 s",
+    "action: expect_dump_34 (cFE TBL dump; the bench decodes the file and requires one used slot holding 34)",
+    "bracket (3 samples)",
+    "MARK(52)",
     "wait 1.5 s",
     "action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR)",
     "wait 3 s",
     "bracket (3 samples)",
-    "MARK(52)",
+    "MARK(53)",
     "bracket (3 samples)",
-    "MARK(53)"
+    "MARK(54)"
    ],
    "windows": [
     {
@@ -530,23 +546,29 @@
      "reset": false
     },
     {
-     "name": "R",
+     "name": "W2",
      "start_id": 51,
      "end_id": 52,
+     "reset": false
+    },
+    {
+     "name": "R",
+     "start_id": 52,
+     "end_id": 53,
      "reset": true
     },
     {
-     "name": "W2",
-     "start_id": 52,
-     "end_id": 53,
+     "name": "W3",
+     "start_id": 53,
+     "end_id": 54,
      "reset": false
     }
    ],
    "metrics": [],
    "rationale": [
     {
-     "pred": "last(echoCommander.TicksPerCommand) == 33",
-     "text": "33 exists only in the ground image; no command of the run sets it"
+     "pred": "last(echoCommander.TicksPerCommand) == 34",
+     "text": "W3: 34 is saved after the activation, into a table whose only slot came from the ground image (dump of 33 in W1, of 34 in W2); a component still writing the replaced buffer would serve 33 after the reset"
     },
     {
      "pred": "echoCommander.TicksPerCommand unchanged",
@@ -554,7 +576,7 @@
     }
    ],
    "knobs": [],
-   "evidence": "W1: one TableUpdated event, TableUpdatedCount +1, TableState FROM_GROUND, TicksPerCommand unchanged. W2: TicksPerCommand 33."
+   "evidence": "W1: one TableUpdated event, TableUpdatedCount +1, TableState FROM_GROUND, TicksPerCommand unchanged, dump decodes to 33. W2: dump decodes to 34. W3: TicksPerCommand 34."
   },
   {
    "id": "L5-1",

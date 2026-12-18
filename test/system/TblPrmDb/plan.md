@@ -23,8 +23,8 @@ L0 provenance/feasibility · L2 functional · L3 persistence/reset · L4 enduran
 
 Window rule: rows from the **last** `cmdDisp.NoOpStringReceived(id=START)` row that precedes the first `cmdDisp.NoOpStringReceived(id=END)` row following it, through that END row plus the END `cmdDisp.CMD_NO_OP_STRING` command's own `cmdDisp` rows (at most two), inclusive; ordering key `t = epoch·1e6 + fsw`, archive index on ties. Channel rows are those with `t` between the first and last window event. `commands_sent` = commands from the matching START sending (its last sending if re-sent) through the END sending, inclusive.
 
-Standard `complete` block (STD): both markers present; commands_sent == count(event cmdDisp.OpCodeCompleted); event cmdDisp.OpCodeError count == 0; Prm samples >= 2.
-Standard absence block (ABS): event tblPrmDb.TableFull count == 0; event tblPrmDb.ValueTooLarge count == 0; event tblPrmDb.TableNotLoaded count == 0.
+Standard `complete` block (STD): both markers present; commands_sent == count(event cmdDisp.OpCodeCompleted); Prm samples >= 2.
+Standard absence block (ABS): event tblPrmDb.TableFull count == 0; event tblPrmDb.ValueTooLarge count == 0; event tblPrmDb.TableNotLoaded count == 0; event cmdDisp.OpCodeError count == 0.
 Packets (named channel sets for `<packet> samples >= n`): Prm = tblPrmDb.TableState, echoCommander.TicksPerCommand, tblPrmDb.TableUpdatedCount, tblPrmDb.TableFullCount, tblPrmDb.ValueTooLargeCount, tblPrmDb.TableNotLoadedCount, tblPrmDb.TableServiceErrorCount.
 
 ID:        L0-1
@@ -83,14 +83,14 @@ Evidence:  R: TableState FROM_FILE. W2: TicksPerCommand 20.
 Planted faults:overwrite_after_save
 
 ID:        L2-1
-Title:     Ground-activated table is served after restart
-Purpose:   Shows a table loaded, validated and activated from the ground is announced and is served after the next restart.
+Title:     Ground-activated table is served
+Purpose:   Shows a table loaded, validated and activated from the ground is announced, stores a later set, and is served after the next restart.
 Covers:    REQ-TblPrmDb-010, REQ-TblPrmDb-011
 Setup:     Table loaded.
-Procedure: MARK(50); bracket (3 samples); action: make_table_33 (the bench's encoder writes a load file holding TICKS_PER_COMMAND = 33); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate (cFE TBL validate; console confirms a successful validation); action: tbl_activate (cFE TBL activate; console confirms the update); wait 3 s; bracket (3 samples); MARK(51); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(52); bracket (3 samples); MARK(53).
-Window:    W1 = Marker(id=50) … Marker(id=51); R = Marker(id=51) … Marker(id=52) (reset window); W2 = Marker(id=52) … Marker(id=53)
+Procedure: MARK(50); bracket (3 samples); action: make_table_33 (the bench's encoder writes a load file holding TICKS_PER_COMMAND = 33); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate (cFE TBL validate; console confirms a successful validation); action: tbl_activate (cFE TBL activate; console confirms the update); wait 3 s; action: expect_dump_33 (cFE TBL dump; the bench decodes the file and requires one used slot holding 33); bracket (3 samples); MARK(51); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(34); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: expect_dump_34 (cFE TBL dump; the bench decodes the file and requires one used slot holding 34); bracket (3 samples); MARK(52); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(53); bracket (3 samples); MARK(54).
+Window:    W1 = Marker(id=50) … Marker(id=51); W2 = Marker(id=51) … Marker(id=52); R = Marker(id=52) … Marker(id=53) (reset window); W3 = Marker(id=53) … Marker(id=54)
 Pass rule: named checks declared in the integration test (test_L2_1).
-Evidence:  W1: one TableUpdated event, TableUpdatedCount +1, TableState FROM_GROUND, TicksPerCommand unchanged. W2: TicksPerCommand 33.
+Evidence:  W1: one TableUpdated event, TableUpdatedCount +1, TableState FROM_GROUND, TicksPerCommand unchanged, dump decodes to 33. W2: dump decodes to 34. W3: TicksPerCommand 34.
 Planted faults:none
 
 ID:        L5-1
@@ -191,9 +191,9 @@ Planted faults:none
 | REQ-TblPrmDb-005 | waived: Unit test only | Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test. |
 | REQ-TblPrmDb-006 | waived: Unit test only | Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test. |
 | REQ-TblPrmDb-007 | waived: Unit test only | Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test. |
-| REQ-TblPrmDb-008 | L5-1, L5-2, L5-3, L5-4 | Also unit tested. |
+| REQ-TblPrmDb-008 | L5-1, L5-2, L5-3, L5-4 | Also unit tested. The validation status Table Services reports is read on the cFS console by the bench action tbl_validate_fails_<rule>: a wrong status makes the test UNVERIFIED, not FAIL. The named checks judge that the image is not activated and the saved value survives. |
 | REQ-TblPrmDb-009 | waived: Unit test only | Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test. |
-| REQ-TblPrmDb-010 | L2-1, L7-1 |  |
+| REQ-TblPrmDb-010 | L2-1, L7-1 | The deployment's components read parameters at start-up only, so the served value is seen after a restart. Without a restart, L2-1 W2 saves a value after the activation and Table Services dumps it from the active table: a component still holding the replaced buffer would not store it there. Gets on the activated buffer before a restart: unit test TickActivates. |
 | REQ-TblPrmDb-011 | L2-1, L7-1 | Also unit tested. |
 | REQ-TblPrmDb-012 | L3-3, L7-1 |  |
 | REQ-TblPrmDb-013 | L3-1, L3-2, L4-1 |  |
@@ -221,13 +221,17 @@ Generated from `planted_faults.py` planted fault declarations (`fth planted-faul
 ## 7 Not covered
 - REQ-021 (whole values for gets concurrent with table changes): not reachable in the system deployment; threaded unit test.
 - Table Services error handling (REQ-016 to REQ-020), table full (REQ-014), value too large (REQ-015), invalid recovered table (REQ-007): not plantable on this bench; unit tests.
-- Start-up events (`TableLoaded`, `TableServiceError` of a failed file load) are emitted before telemetry output is enabled; the plan reads the standing channels `TableState` and `TableServiceErrorCount` instead. The cFS console log shows the same events through `EvsMirror`; the GDS suite (`gds/`) asserts them there.
+- Start-up events (`TableLoaded`, `TableServiceError` of a failed file load) are emitted before telemetry output is enabled; the plan reads the standing channels `TableState` and `TableServiceErrorCount` instead. The cFS console log, kept in the run's raw record, shows the same events through `EvsMirror`.
 - Half-written slot in a dump taken during a set (SDD section 7): documented operator constraint, not a requirement; not tested.
 - Real flight hardware resets: the bench is the native simulation; processor and power-on resets are the PSP's `--reset PR` / `--reset PO` starts.
 - cFE Table Services events (load, validation result, activation, dump) are not in the GDS record: a bench action reads them on the cFS console and fails when one is absent, which makes the test UNVERIFIED rather than FAIL. The console log is kept in the run's raw record.
 - A dump file used as `TABLE_FILE` without the ground correction of its header (SDD section 7): cFE 7.0.1 rejects it; not a requirement of the component.
-- A saved value that is not dumped is lost at a power-on reset (SDD section 7): shown by the GDS suite (`gds/`), not by a plan test.
+- A saved value that is not dumped is lost at a power-on reset (SDD section 7): not shown by a plan test.
 - Run for record (`fth deliver`, `fth rfr`): not performed. The plan was run in development with the pytest plugin; `bench.json` has no flash line because the image is a host executable.
+- Gets served from a ground-activated table before the next restart (REQ-010): the deployment has no component that reads a parameter after start-up; unit test `TickActivates`. L2-1 W2 shows a set stored in the activated table.
+- Planted faults reach only the `PRM_SET`/`PRM_SAVE` stream (L3-1, L3-3, L4-1, L5-1): fth v0.1.2 plants on commands, not on bench actions, so the sensitivity of the checks of L2-1, L7-1, L6-1, L6-2 and L5-2 to L5-4 is not demonstrated by a planted fault.
+- Test order: the tests run in plan order in one session. L5-x W1 expects the state `RECOVERED` left by the processor reset of the preceding test; only L3-1 and L6-x set their own start state.
+- L4-1 observes the last of the 50 saves (after the reset) and the error counters, not each of the 49 earlier stores.
 
 ## 8 Decision log
 1. 2026-12-17 designer — deployment = reference system deployment plus one demonstration parameter in `EchoCommander`; no harness component. Settled under the requester's standing instruction of 2026-12-17 (no further gates).
@@ -239,3 +243,5 @@ Generated from `planted_faults.py` planted fault declarations (`fth planted-faul
 7. 2026-12-17 designer — the checks live in `stimulus/test_plan.py`; cFE-side confirmation is a failing bench action (test-design review TD-01, TD-02).
 8. 2026-12-17 designer — the table is registered double-buffered and a dump used as `TABLE_FILE` gets a ground correction of its header (cFE 7.0.1 behavior, SDD section 7).
 9. 2026-12-17 designer — command completeness counts `OpCodeCompleted`, not `OpCodeDispatched`: this deployment logs Dispatched before a command's own events and Completed after them, so the Completed rows of a window's marker commands fall inside the window the harness slices.
+10. 2026-12-17 designer — `OpCodeError` is a named check (in ABS), not a completeness rule: a set the UUT wrongly rejects must FAIL, not be UNVERIFIED (system-test review ST-05).
+11. 2026-12-17 designer — the reset type is taken from cFE ES console lines, not from the PSP banner that echoes the bench's own `--reset` argument (system-test review ST-02).
