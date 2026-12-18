@@ -3,7 +3,8 @@
 Integration test for the parameter database stored in a cFE table (FPrimeCfs::TblPrmDb).
 
 A parameter of EchoCommander is set and saved through the F Prime parameter commands; the
-parameter database stores it in its table. The build default is restored at the end, so the
+test shows that the parameter database discards no set and reports no Table Services error.
+That the value is stored is shown by the system test plan (table dump, resets). The build default is restored at the end, so the
 echo traffic of the other tests is unchanged. Resets and ground table loads are covered by
 the system test plan in test/system/TblPrmDb.
 """
@@ -44,7 +45,7 @@ def read_counters(api):
 
 
 def test_parameter_set_and_save(fprime_test_api):
-    """A changed parameter value is used, and its save is stored without a discarded set or a
+    """A changed parameter value is used, and its save is accepted without a discarded set or a
     Table Services error.
 
     Covers: FPRIMEAPP-ECHOCOMMANDER-007

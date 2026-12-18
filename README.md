@@ -97,6 +97,10 @@ command`) and the F Prime events / counting channels (`FPrimeApp.echoResponder.*
 the GDS; `test/int/test_raw_cfs_echo.py` checks both. Warning events report mismatches, timeouts and rejected
 commands.
 
+F Prime parameters are stored in a cFE table by `FPrimeCfs::TblPrmDb`; see "Parameters" in
+`apps/fprime_app/FPrimeDeployment/README.md`. `test/int/test_tbl_prm_db.py` sets and saves a parameter, and
+`test/system/TblPrmDb` holds the system test plan (table dump, resets, ground table loads).
+
 ## Running the F Prime GDS
 
 The F Prime GDS commands through `ci_lab` and receives telemetry from `to_lab` using the
