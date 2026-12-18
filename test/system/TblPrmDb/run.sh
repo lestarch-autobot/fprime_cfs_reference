@@ -27,10 +27,17 @@ cleanup() {
     [ -n "$GDS" ] && kill -INT -- -$GDS 2> /dev/null && timeout 5 tail --pid=$GDS -f /dev/null
     for group in $RECORDER $GDS; do kill -KILL -- -$group 2> /dev/null; done
     $BENCH stop
+    # Leave no table file behind: a later power-on start, of test/int for one, would load it
+    $BENCH remove_table_file
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 $BENCH stop
+# The bench supervises its own cFS only: one left by another suite (test/int) would share the ports
+if pgrep -x core-cpu1 > /dev/null; then
+    echo "run.sh: another core-cpu1 is running; stop it first" >&2
+    exit 1
+fi
 $BENCH remove_table_file
 $BENCH power_on_reset || exit 1
 setsid fprime-gds -n --dictionary $DICT --communication-selection cfs-lab --framing-selection cfs --gui none \

@@ -27,9 +27,11 @@ def pytest_addoption(parser):
     )
 
 
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(items):
-    """Run the tests that stop the F Prime application last"""
-    items.sort(key=lambda item: item.module.__name__ == LAST_MODULE)
+    """Run the tests that stop the F Prime application last, whatever the import mode or the
+    order set by another plugin"""
+    items.sort(key=lambda item: item.path.stem == LAST_MODULE)
 
 
 @pytest.fixture
