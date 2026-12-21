@@ -167,16 +167,32 @@ class Window:
         raise ValueError(f"Not a rule of the plan: '{rule}'")
 
     def close(self):
-        """Judge every declared rule; fail the test with those that do not hold"""
+        """Judge every declared rule, record each result in rules.log, and fail the test with the rules that do
+        not hold. With a fault planted, the failure says whether a rule named for the fault detected it."""
         failures = []
+        failed_names = []
+        lines = []
         for kind, rule, function in self.rules:
             names = {STD: STD_RULES, ABS: ABS_RULES}.get(rule, (rule,))
             for name in names:
                 holds, detail = self.judge(name, function)
-                print(f"window {self.start}-{self.end} {kind} '{name}': {'holds' if holds else 'FAILS'} ({detail})")
+                lines.append(f"{self.session.test_id} window {self.start}-{self.end} {kind} '{name}': "
+                             f"{'holds' if holds else 'FAILS'} ({detail})")
                 if not holds:
                     failures.append(f"{kind} '{name}': {detail}")
-        assert not failures, f"Window {self.start}-{self.end}:\n" + "\n".join(failures)
+                    failed_names.append(name)
+        verdict = ""
+        if self.session.faults and failures:
+            named = [rule for fault in self.session.faults
+                     for rule in planted_faults.FAULTS[fault]["fails"][self.session.test_id]]
+            detected = [name for name in failed_names if name in named]
+            verdict = (f"Planted fault detected by its named rules {detected}\n" if detected else
+                       f"PLANTED FAULT NOT DETECTED BY ITS NAMED RULES {named}\n")
+            lines.append(f"{self.session.test_id} window {self.start}-{self.end} {verdict.strip()}")
+        print("\n".join(lines))
+        with open(self.session.rules_log, "a", encoding="utf-8") as log:
+            log.write("\n".join(lines) + "\n")
+        assert not failures, f"{verdict}Window {self.start}-{self.end}:\n" + "\n".join(failures)
 
 
 class Session:
@@ -188,6 +204,8 @@ class Session:
         self.config = config
         self.test_id = test_id
         self.current = None
+        # Every rule result of the run, kept with the logs of the run
+        self.rules_log = Path(config.getoption("--logs") or ".") / "rules.log"
         self.faults = [name.partition("=")[2] for name in config.getoption("--plant")
                        if name.partition("=")[0] == test_id]
 

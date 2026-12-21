@@ -27,7 +27,8 @@ def set_and_save(api, ticks):
     """Set the parameter, save it to the parameter database and await the value in use"""
     api.send_and_assert_command(f"{COMMANDER}.TICKS_PER_COMMAND_PRM_SET", [ticks], max_delay=5)
     api.send_and_assert_command(f"{COMMANDER}.TICKS_PER_COMMAND_PRM_SAVE", max_delay=5)
-    api.await_telemetry(f"{COMMANDER}.TicksPerCommand", ticks, timeout=TIMEOUT_S)
+    in_use = api.await_telemetry(f"{COMMANDER}.TicksPerCommand", ticks, timeout=TIMEOUT_S)
+    assert in_use, f"TicksPerCommand did not become {ticks}"
 
 
 def read_counters(api):

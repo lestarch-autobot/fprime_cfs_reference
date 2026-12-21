@@ -19,7 +19,7 @@ test/system/TblPrmDb/run.sh /tmp/tblprmdb-run
 test/system/TblPrmDb/run.sh /tmp/tblprmdb-fault --plant L3-1=set_wrong_value -k L3_1   # must fail
 ```
 
-A run restarts cFS about 20 times and takes about 20 minutes. The tests run in plan order in one session.
+A run restarts cFS about 20 times and takes about 40 minutes. The tests run in plan order in one session.
 
 The test API sees what the F Prime dictionary describes: events and telemetry channels. What it does not see
 is read by `bench.py`, and a bench action that is not confirmed fails the test:
@@ -28,3 +28,7 @@ is read by `bench.py`, and a bench action that is not confirmed fails the test:
   (`<run-dir>/record/raw/cfs-console.log`): the cFE ES lines of a commanded processor reset and of a power-on
   start, not the PSP line that repeats the `--reset` argument.
 - The table contents, in a Table Services dump file decoded by `bench.py`.
+
+Every rule result of a run, holding or failing, is appended to `<run-dir>/runner/rules.log`. With a fault
+planted, the failure of the test and that file say whether a rule named for the fault in `planted_faults.py`
+detected it.

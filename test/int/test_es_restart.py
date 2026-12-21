@@ -25,11 +25,9 @@ import pytest
 
 from cfs_support import (
     APP,
-    APP_FILE,
     await_console,
     cfs_pids,
     es_restart_app,
-    es_start_app,
     osal_objects,
     read_console,
     start_application,
@@ -48,6 +46,8 @@ CYCLES = 3
 EXIT_TIMEOUT_S = 10.0
 # ES answers a command at its next command pipe read
 ES_ANSWER_TIMEOUT_S = 5.0
+# Time for the threads of deleted or started tasks to end or begin
+THREADS_SETTLE_S = 5.0
 TIMEOUT_S = 15
 
 # State shared by the tests of this module, which run in file order
@@ -67,7 +67,22 @@ def set_and_save(api, ticks):
     """Set the parameter, save it to the parameter database and await the value in use"""
     api.send_and_assert_command(f"{COMMANDER}.TICKS_PER_COMMAND_PRM_SET", [ticks], max_delay=5)
     api.send_and_assert_command(f"{COMMANDER}.TICKS_PER_COMMAND_PRM_SAVE", max_delay=5)
-    api.await_telemetry(f"{COMMANDER}.TicksPerCommand", ticks, timeout=TIMEOUT_S)
+    in_use = api.await_telemetry(f"{COMMANDER}.TicksPerCommand", ticks, timeout=TIMEOUT_S)
+    assert in_use, f"TicksPerCommand did not become {ticks}"
+
+
+def await_thread_count(pid, expected):
+    """The number of threads of the process once it is `expected`, or else after THREADS_SETTLE_S;
+    with no expectation, once it has not changed for a second. OSAL cancels a task without joining
+    it, so a thread ends some time after ES reports the application deleted or started."""
+    deadline = time.monotonic() + THREADS_SETTLE_S
+    count = thread_count(pid)
+    while time.monotonic() < deadline and count != expected:
+        time.sleep(1.0 if expected is None else 0.2)
+        previous, count = count, thread_count(pid)
+        if expected is None and count == previous:
+            break
+    return count
 
 
 @pytest.fixture
@@ -90,8 +105,8 @@ def test_restart_app_rejected_after_fatal(fprime_test_api, cfs_console_log, cfs_
 
     command_fatal(fprime_test_api, cfs_console_log)
     state["deleted"] = True
-    # ES deleted the tasks of the application, and no other
-    state["threads_deleted"] = thread_count(cfs_pid)
+    # ES deleted tasks: those of the application. The count is compared again after each later FATAL and start
+    state["threads_deleted"] = await_thread_count(cfs_pid, None)
     assert state["threads_deleted"] < state["threads"]
 
     offset = cfs_console_log.stat().st_size
@@ -105,7 +120,7 @@ def test_restart_app_rejected_after_fatal(fprime_test_api, cfs_console_log, cfs_
     fprime_test_api.clear_histories()
     time.sleep(5)
     assert not fprime_test_api.get_telemetry_test_history().retrieve(), "The application sends telemetry"
-    assert thread_count(cfs_pid) == state["threads_deleted"]
+    assert await_thread_count(cfs_pid, state["threads_deleted"]) == state["threads_deleted"]
 
 
 def test_start_app_restores_application(fprime_test_api, cfs_console_log, cfs_pid):
@@ -118,18 +133,22 @@ def test_start_app_restores_application(fprime_test_api, cfs_console_log, cfs_pi
         # Data Store, not reloaded from the file or emptied
         assert loaded.get_args()[0].val == "RECOVERED", loaded.get_args()[0].val
         table_state = fprime_test_api.await_telemetry(f"{PRM_DB}.TableState", timeout=TIMEOUT_S)
+        assert table_state, "No TableState telemetry"
         assert table_state.get_display_text() == "RECOVERED", table_state.get_display_text()
         # The value saved before the FATAL is in use, without a new set
-        fprime_test_api.await_telemetry(f"{COMMANDER}.TicksPerCommand", TEST_TICKS, timeout=TIMEOUT_S)
+        saved = fprime_test_api.await_telemetry(f"{COMMANDER}.TicksPerCommand", TEST_TICKS, timeout=TIMEOUT_S)
+        assert saved, f"TicksPerCommand is not the saved {TEST_TICKS}"
         # Commands with arguments are dispatched, and events and telemetry flow
         cmd_disp = fprime_test_api.get_mnemonic("Svc.CommandDispatcher")
         fprime_test_api.clear_histories()
         fprime_test_api.send_and_assert_command(f"{cmd_disp}.CMD_NO_OP_STRING", ["restarted"], max_delay=5)
         received = fprime_test_api.await_event(f"{cmd_disp}.NoOpStringReceived", start=0, timeout=5)
         assert received and received.get_args()[0].val == "restarted"
-        fprime_test_api.await_telemetry(f"{cmd_disp}.CommandsDispatched", timeout=TIMEOUT_S)
+        dispatched = fprime_test_api.await_telemetry(f"{cmd_disp}.CommandsDispatched", timeout=TIMEOUT_S)
+        assert dispatched, "No CommandsDispatched telemetry"
         # The echo loop through the software bus works again
-        fprime_test_api.await_event(f"{COMMANDER}.EchoMatched", timeout=TIMEOUT_S * 2)
+        matched = fprime_test_api.await_event(f"{COMMANDER}.EchoMatched", timeout=TIMEOUT_S * 2)
+        assert matched, "No EchoMatched event"
     finally:
         if not state.get("deleted"):
             set_and_save(fprime_test_api, DEFAULT_TICKS)
@@ -140,7 +159,7 @@ def test_osal_objects_unchanged_by_restart(fprime_test_api, cfs_pid):
     """A FATAL and a start leave the number of OSAL objects of every type unchanged"""
     assert state.get("deleted") is False, "The application was not started by the preceding test"
     assert osal_objects(fprime_test_api) == state["objects"]
-    assert thread_count(cfs_pid) == state["threads"]
+    assert await_thread_count(cfs_pid, state["threads"]) == state["threads"]
 
 
 def test_repeated_fatal_and_start(fprime_test_api, cfs_console_log, cfs_pid):
@@ -149,10 +168,10 @@ def test_repeated_fatal_and_start(fprime_test_api, cfs_console_log, cfs_pid):
     for cycle in range(CYCLES):
         command_fatal(fprime_test_api, cfs_console_log)
         state["deleted"] = True
-        assert thread_count(cfs_pid) == state["threads_deleted"], f"cycle {cycle}"
+        assert await_thread_count(cfs_pid, state["threads_deleted"]) == state["threads_deleted"], f"cycle {cycle}"
         loaded = start_application(fprime_test_api, cfs_console_log)
         state["deleted"] = False
         assert loaded.get_args()[0].val == "RECOVERED", f"cycle {cycle}: {loaded.get_args()[0].val}"
         assert osal_objects(fprime_test_api) == state["objects"], f"cycle {cycle}"
-        assert thread_count(cfs_pid) == state["threads"], f"cycle {cycle}"
+        assert await_thread_count(cfs_pid, state["threads"]) == state["threads"], f"cycle {cycle}"
     assert cfs_pids() == [cfs_pid], "The cFS process ended or was restarted"

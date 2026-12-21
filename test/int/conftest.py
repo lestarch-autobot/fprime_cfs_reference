@@ -4,7 +4,7 @@ Shared configuration of the integration tests.
 
 The FATAL handler tests stop the F Prime cFS application, so they are ordered after every
 other test of the session. The ES restart tests and the CfsSysLog tests stop and start it
-again, so they come just before. Both read the cFS console output, whose path is given with --cfs-console-log.
+again, so they come just before. All three read the cFS console output, whose path is given with --cfs-console-log.
 """
 
 import sys

@@ -4,7 +4,7 @@ Bench for the TblPrmDb system tests: supervises the native cFS process (start, c
 restart), sends raw cFE commands to ci_lab, and encodes/decodes TblPrmDb table files independently of the
 flight code.
 
-Used as a command line by the bench actions of bench.json:
+Used as a command line by the bench actions of the tests (conftest.py) and by run.sh:
 
     python3 bench.py --exe-dir <build-artifacts/exe/cpu1> --logs <dir> <action> [argument]
 
@@ -272,7 +272,7 @@ class Bench:
         return self.host_path(cfs_path).read_bytes()
 
 
-# ---- command line: the bench actions of bench.json ----
+# ---- command line: the bench actions ----
 
 CONFIRM_TIMEOUT_S = 10
 # Table Services writes a dump file on its housekeeping cycle (4 s in the reference schedule)

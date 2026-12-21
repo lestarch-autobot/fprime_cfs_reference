@@ -34,8 +34,11 @@ TIMEOUT_S = 5
 # Entries read by one dirlist step at most
 MAX_ENTRIES = 16
 # Everything the scenario and the file manager test may leave behind when they fail part-way
-LEFTOVER_FILES = ("f", "g", "t", "m", "m2", "b", "c", "x", "new", "open", "sub/a", "sub/b", "sub2/a", "e/a", "fm/a", "fm/b")
-LEFTOVER_DIRECTORIES = ("sub/d", "sub", "sub2", "e", "empty", "fm", "")
+LEFTOVER_FILES = (
+    "f", "g", "t", "m", "m2", "b", "c", "x", "new", "open", "o1", "o2",
+    "sub/a", "sub/b", "sub2/a", "e/a", "e2/a", "fm/a", "fm/b",
+)  # fmt: skip
+LEFTOVER_DIRECTORIES = ("sub/d", "sub", "sub2", "e", "e2", "empty", "fm", "")
 
 
 def text(value):
@@ -87,6 +90,8 @@ def execute(api, words):
         return probe(api, "DIR_REWIND", [], "DirRewound")
     if name == "dirclose":
         return probe(api, "DIR_CLOSE", [], "DirClosed")
+    if name == "end":
+        return []
     raise ValueError(f"Unknown scenario step '{name}'")
 
 
