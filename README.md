@@ -114,8 +114,21 @@ CFE_ES_ExitApp: Application FPRIME_APP called CFE_ES_ExitApp
 CFE_ES 14: Exit Application FPRIME_APP Completed.
 ```
 
-`test/int/test_fatal_handler.py` checks this. It stops the F Prime application, so `test/int/conftest.py`
-runs it after every other test, and cFS must be restarted before the next test session. The test reads the
+After the exit cFE ES has no record of the application: the ES command `CFE_ES_RESTART_APP_CC` is rejected,
+and `CFE_ES_START_APP_CC` (application `FPRIME_APP`, entry point `FPRIME_APP_Main`, file `/cf/fprime_app.so`,
+stack 65536, priority 25) loads and starts it again. `test/int/test_es_restart.py` checks this over several
+FATAL and start cycles: commands, events and telemetry work again, the parameter table is recovered, and the
+number of OSAL objects in use does not grow. `test/int/test_cfs_syslog.py` runs the CfsSysLog integration
+tests of `fprime_cfs` with an assertion commanded by `FPrimeApp.fatalTrigger.TRIGGER_ASSERT`, and starts the
+application again.
+
+`test/int/test_osal_file_services.py` runs the F Prime file, directory and file system services on the real
+OSAL, on `/cf` and `/ram`, through `Svc.FileManager` and the test-support component `FPrimeApp.osalProbe`.
+`FPrimeApp.fatalTrigger` and `FPrimeApp.osalProbe` are test support and do not belong in a flight topology.
+
+`test/int/test_fatal_handler.py` checks the FATAL handling. It stops the F Prime application and does not
+start it again, so `test/int/conftest.py` runs it after every other test, and cFS must be restarted before
+the next test session. The test reads the
 cFS console output from the file named by `--cfs-console-log=<file>` (default
 `build-artifacts/exe/cpu1/gds-logs/fsw.stdout.log`); for a local run redirect
 the cFS output there, for example `mkdir -p gds-logs && ./core-cpu1 --reset PO > gds-logs/fsw.stdout.log`.

@@ -1,12 +1,12 @@
 """Known-answer test of `unchanged`, the one check function of the TblPrmDb system test plan.
 
-    python3 -m pytest test/system/TblPrmDb/checks
+    python3 -m pytest test/system/TblPrmDb/test_unchanged.py
 """
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "stimulus"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_plan import unchanged  # noqa: E402
 

@@ -12,8 +12,8 @@
 - Stage-1 close: `fprime-util check` on `FPrimeCfs/TblPrmDb` passes with every row of the SDD unit-test list implemented.
 - Marker round-trip: `cmdDisp.CMD_NO_OP_STRING("<id>")` echoed as `NoOpStringReceived` with the same decimal id (L0-1).
 - Downlink budget: the plan emits fewer than 5 events per second (two per command); the reference downlinks events on topic 0x0802 without rate limiting.
-- Reset detection: confirmed on the bench. The native cFE restarts its clock at 1001001 s on a power-on and on a processor reset, so every reset is an FSW-clock backstep of the run time since the previous start. `reboot_min_backstep_s` is 2 and every window before a reset lasts 5 s or more.
-- Bench recipe: `bench.json` beside the plan; its actions call `bench.py`, which supervises `core-cpu1` and sends cFE ES and TBL commands to `ci_lab`.
+- Resets: the native cFE restarts its clock at 1001001 s on a power-on and on a processor reset, so flight software time steps back at every reset. A window is therefore read in order of arrival at the ground, not of flight software time (`conftest.py`).
+- Bench: `run.sh` starts cFS and the GDS; the bench actions are calls of `bench.py`, which supervises `core-cpu1` and sends cFE ES and TBL commands to `ci_lab`.
 - Telemetry: all judged channels are in the reference's one telemetry packet (`FPrimeDeploymentPackets.fppi`), declared as packet `Prm`.
 
 ## 2 Test levels
@@ -21,7 +21,7 @@ L0 provenance/feasibility · L2 functional · L3 persistence/reset · L4 enduran
 
 ## 3 Test entries
 
-Window rule: rows from the **last** `cmdDisp.NoOpStringReceived(id=START)` row that precedes the first `cmdDisp.NoOpStringReceived(id=END)` row following it, through that END row plus the END `cmdDisp.CMD_NO_OP_STRING` command's own `cmdDisp` rows (at most two), inclusive; ordering key `t = epoch·1e6 + fsw`, archive index on ties. Channel rows are those with `t` between the first and last window event. `commands_sent` = commands from the matching START sending (its last sending if re-sent) through the END sending, inclusive.
+Window rule: the events and telemetry samples the F Prime GDS integration test API (`fprime_test_api`) receives, in order of arrival, from the sending of the START marker `cmdDisp.CMD_NO_OP_STRING("<START>")` until its END marker has returned as `cmdDisp.NoOpStringReceived`. `commands_sent` = the stimulus commands of the window, without the two markers; the `OpCodeCompleted` events of the marker commands are not counted either. Rules declared with `require` are the completeness of the record, rules declared with `check` judge the UUT; a test fails when any rule of one of its windows does not hold, and the failure text names the rule and its kind.
 
 Standard `complete` block (STD): both markers present; commands_sent == count(event cmdDisp.OpCodeCompleted); Prm samples >= 2.
 Standard absence block (ABS): event tblPrmDb.TableFull count == 0; event tblPrmDb.ValueTooLarge count == 0; event tblPrmDb.TableNotLoaded count == 0; event cmdDisp.OpCodeError count == 0.
@@ -46,7 +46,7 @@ Setup:     L0-1 passed.
 Procedure: MARK(12); VERSION(ALL); bracket (3 samples); MARK(13).
 Window:    Marker(id=12) … Marker(id=13)
 Pass rule: named checks declared in the integration test (test_L0_2).
-Evidence:  One FrameworkVersion and one ProjectVersion event; `fth deliver` compares the describe strings with the manifest.
+Evidence:  One FrameworkVersion and one ProjectVersion event; The describe strings are in the GDS event log of the run.
 Planted faults:none
 
 ID:        L3-1
@@ -87,7 +87,7 @@ Title:     Ground-activated table is served
 Purpose:   Shows a table loaded, validated and activated from the ground is announced, stores a later set, and is served after the next restart.
 Covers:    REQ-TblPrmDb-010, REQ-TblPrmDb-011
 Setup:     Table loaded.
-Procedure: MARK(50); bracket (3 samples); action: make_table_33 (the bench's encoder writes a load file holding TICKS_PER_COMMAND = 33); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate (cFE TBL validate; console confirms a successful validation); action: tbl_activate (cFE TBL activate; console confirms the update); wait 3 s; action: expect_dump_33 (cFE TBL dump; the bench decodes the file and requires one used slot holding 33); bracket (3 samples); MARK(51); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(34); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: expect_dump_34 (cFE TBL dump; the bench decodes the file and requires one used slot holding 34); bracket (3 samples); MARK(52); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(53); bracket (3 samples); MARK(54).
+Procedure: MARK(50); bracket (3 samples); action: make_table 33 (the bench's encoder writes a load file holding TICKS_PER_COMMAND = 33); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate (cFE TBL validate; console confirms a successful validation); action: tbl_activate (cFE TBL activate; console confirms the update); wait 3 s; action: expect_dump 33 (cFE TBL dump; the bench decodes the file and requires one used slot holding 33); bracket (3 samples); MARK(51); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(34); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: expect_dump 34 (cFE TBL dump; the bench decodes the file and requires one used slot holding 34); bracket (3 samples); MARK(52); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(53); bracket (3 samples); MARK(54).
 Window:    W1 = Marker(id=50) … Marker(id=51); W2 = Marker(id=51) … Marker(id=52); R = Marker(id=52) … Marker(id=53) (reset window); W3 = Marker(id=53) … Marker(id=54)
 Pass rule: named checks declared in the integration test (test_L2_1).
 Evidence:  W1: one TableUpdated event, TableUpdatedCount +1, TableState FROM_GROUND, TicksPerCommand unchanged, dump decodes to 33. W2: dump decodes to 34. W3: TicksPerCommand 34.
@@ -98,7 +98,7 @@ Title:     Invalid image rejected (V1_USED_COUNT)
 Purpose:   Shows a ground image whose used-slot count exceeds the capacity fails validation and is not activated.
 Covers:    REQ-TblPrmDb-008
 Setup:     Table recovered after a processor reset.
-Procedure: MARK(60); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(61); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: make_table_invalid_V1_USED_COUNT (the bench's encoder writes a load file violating V1_USED_COUNT only); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate_fails_V1_USED_COUNT (cFE TBL validate; console must report the validation failure with this rule's status); action: tbl_activate_refused (cFE TBL activate; console must report the refusal); wait 3 s; bracket (3 samples); MARK(61); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(62); bracket (3 samples); MARK(63).
+Procedure: MARK(60); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(61); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: make_table_invalid V1_USED_COUNT (the bench's encoder writes a load file violating V1_USED_COUNT only); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate V1_USED_COUNT (cFE TBL validate; console must report the validation failure with this rule's status); action: tbl_activate_refused (cFE TBL activate; console must report the refusal); wait 3 s; bracket (3 samples); MARK(61); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(62); bracket (3 samples); MARK(63).
 Window:    W1 = Marker(id=60) … Marker(id=61); R = Marker(id=61) … Marker(id=62) (reset window); W2 = Marker(id=62) … Marker(id=63)
 Pass rule: named checks declared in the integration test (test_L5_1).
 Evidence:  W1: no TableUpdated event, TableUpdatedCount unchanged, TableState RECOVERED. W2: TicksPerCommand 61.
@@ -109,7 +109,7 @@ Title:     Invalid image rejected (V3_DUPLICATE_ID)
 Purpose:   Shows a ground image holding one parameter ID in two used slots fails validation and is not activated.
 Covers:    REQ-TblPrmDb-008
 Setup:     Table recovered after a processor reset.
-Procedure: MARK(64); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(62); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: make_table_invalid_V3_DUPLICATE_ID (the bench's encoder writes a load file violating V3_DUPLICATE_ID only); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate_fails_V3_DUPLICATE_ID (cFE TBL validate; console must report the validation failure with this rule's status); action: tbl_activate_refused (cFE TBL activate; console must report the refusal); wait 3 s; bracket (3 samples); MARK(65); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(66); bracket (3 samples); MARK(67).
+Procedure: MARK(64); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(62); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: make_table_invalid V3_DUPLICATE_ID (the bench's encoder writes a load file violating V3_DUPLICATE_ID only); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate V3_DUPLICATE_ID (cFE TBL validate; console must report the validation failure with this rule's status); action: tbl_activate_refused (cFE TBL activate; console must report the refusal); wait 3 s; bracket (3 samples); MARK(65); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(66); bracket (3 samples); MARK(67).
 Window:    W1 = Marker(id=64) … Marker(id=65); R = Marker(id=65) … Marker(id=66) (reset window); W2 = Marker(id=66) … Marker(id=67)
 Pass rule: named checks declared in the integration test (test_L5_2).
 Evidence:  W1: no TableUpdated event, TableUpdatedCount unchanged, TableState RECOVERED. W2: TicksPerCommand 62.
@@ -120,7 +120,7 @@ Title:     Invalid image rejected (V0_LAYOUT)
 Purpose:   Shows a ground image whose layout fields differ from the build configuration fails validation and is not activated.
 Covers:    REQ-TblPrmDb-008
 Setup:     Table recovered after a processor reset.
-Procedure: MARK(100); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(63); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: make_table_invalid_V0_LAYOUT (the bench's encoder writes a load file violating V0_LAYOUT only); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate_fails_V0_LAYOUT (cFE TBL validate; console must report the validation failure with this rule's status); action: tbl_activate_refused (cFE TBL activate; console must report the refusal); wait 3 s; bracket (3 samples); MARK(101); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(102); bracket (3 samples); MARK(103).
+Procedure: MARK(100); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(63); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: make_table_invalid V0_LAYOUT (the bench's encoder writes a load file violating V0_LAYOUT only); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate V0_LAYOUT (cFE TBL validate; console must report the validation failure with this rule's status); action: tbl_activate_refused (cFE TBL activate; console must report the refusal); wait 3 s; bracket (3 samples); MARK(101); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(102); bracket (3 samples); MARK(103).
 Window:    W1 = Marker(id=100) … Marker(id=101); R = Marker(id=101) … Marker(id=102) (reset window); W2 = Marker(id=102) … Marker(id=103)
 Pass rule: named checks declared in the integration test (test_L5_3).
 Evidence:  W1: no TableUpdated event, TableUpdatedCount unchanged, TableState RECOVERED. W2: TicksPerCommand 63.
@@ -131,7 +131,7 @@ Title:     Invalid image rejected (V2_VALUE_SIZE)
 Purpose:   Shows a ground image whose used slot holds a value larger than the slot value size fails validation and is not activated.
 Covers:    REQ-TblPrmDb-008
 Setup:     Table recovered after a processor reset.
-Procedure: MARK(104); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(64); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: make_table_invalid_V2_VALUE_SIZE (the bench's encoder writes a load file violating V2_VALUE_SIZE only); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate_fails_V2_VALUE_SIZE (cFE TBL validate; console must report the validation failure with this rule's status); action: tbl_activate_refused (cFE TBL activate; console must report the refusal); wait 3 s; bracket (3 samples); MARK(105); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(106); bracket (3 samples); MARK(107).
+Procedure: MARK(104); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(64); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: make_table_invalid V2_VALUE_SIZE (the bench's encoder writes a load file violating V2_VALUE_SIZE only); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate V2_VALUE_SIZE (cFE TBL validate; console must report the validation failure with this rule's status); action: tbl_activate_refused (cFE TBL activate; console must report the refusal); wait 3 s; bracket (3 samples); MARK(105); wait 1.5 s; action: processor_reset (cFE ES restart command, processor reset; the bench restarts core-cpu1 with --reset PR); wait 3 s; bracket (3 samples); MARK(106); bracket (3 samples); MARK(107).
 Window:    W1 = Marker(id=104) … Marker(id=105); R = Marker(id=105) … Marker(id=106) (reset window); W2 = Marker(id=106) … Marker(id=107)
 Pass rule: named checks declared in the integration test (test_L5_4).
 Evidence:  W1: no TableUpdated event, TableUpdatedCount unchanged, TableState RECOVERED. W2: TicksPerCommand 64.
@@ -142,7 +142,7 @@ Title:     No table file: empty table accepts sets
 Purpose:   Shows the component starts with an empty table that stores sets when the table file is absent.
 Covers:    REQ-TblPrmDb-025
 Setup:     Any.
-Procedure: MARK(70); action: remove_table_file; bracket (3 samples); MARK(71); wait 1.5 s; action: power_on_reset (the bench kills core-cpu1 and starts it with --reset PO); wait 3 s; bracket (3 samples); MARK(72); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(23); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: expect_dump_23 (cFE TBL dump; the bench decodes the file and requires one used slot holding 23); bracket (3 samples); MARK(73).
+Procedure: MARK(70); action: remove_table_file; bracket (3 samples); MARK(71); wait 1.5 s; action: power_on_reset (the bench kills core-cpu1 and starts it with --reset PO); wait 3 s; bracket (3 samples); MARK(72); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(23); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: expect_dump 23 (cFE TBL dump; the bench decodes the file and requires one used slot holding 23); bracket (3 samples); MARK(73).
 Window:    W1 = Marker(id=70) … Marker(id=71); R = Marker(id=71) … Marker(id=72) (reset window); W2 = Marker(id=72) … Marker(id=73)
 Pass rule: named checks declared in the integration test (test_L6_1).
 Evidence:  R: TableState EMPTY. W2: TicksPerCommand 10 (build default), TableServiceErrorCount 1, no TableNotLoaded; the dump decodes to one slot holding 23.
@@ -153,7 +153,7 @@ Title:     Short table file is not served
 Purpose:   Shows a table file cut short is not served and the component starts with an empty table.
 Covers:    REQ-TblPrmDb-025
 Setup:     Any.
-Procedure: MARK(74); action: write_short_table_file_55 (table file holding 55 whose header and contents both end after the first slot); bracket (3 samples); MARK(75); wait 1.5 s; action: power_on_reset (the bench kills core-cpu1 and starts it with --reset PO); wait 3 s; bracket (3 samples); MARK(76); bracket (3 samples); action: remove_table_file; MARK(77).
+Procedure: MARK(74); action: write_short_table_file 55 (table file holding 55 whose header and contents both end after the first slot); bracket (3 samples); MARK(75); wait 1.5 s; action: power_on_reset (the bench kills core-cpu1 and starts it with --reset PO); wait 3 s; bracket (3 samples); MARK(76); bracket (3 samples); action: remove_table_file; MARK(77).
 Window:    W1 = Marker(id=74) … Marker(id=75); R = Marker(id=75) … Marker(id=76) (reset window); W2 = Marker(id=76) … Marker(id=77)
 Pass rule: named checks declared in the integration test (test_L6_2).
 Evidence:  R: TableState EMPTY. W2: TicksPerCommand 10, not 55; TableServiceErrorCount 1.
@@ -175,7 +175,7 @@ Title:     Final state
 Purpose:   Leaves an activated, dumped table that is served after a power-on reset, then a stored value the bench decodes from a dump.
 Covers:    REQ-TblPrmDb-010, REQ-TblPrmDb-011, REQ-TblPrmDb-012
 Setup:     Table loaded.
-Procedure: MARK(90); bracket (3 samples); action: make_table_42 (the bench's encoder writes a load file holding TICKS_PER_COMMAND = 42); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate (cFE TBL validate; console confirms a successful validation); action: tbl_activate (cFE TBL activate; console confirms the update); wait 3 s; action: dump_to_table_file (cFE TBL dump to TABLE_FILE plus the ground correction of the dump header); bracket (3 samples); MARK(91); wait 1.5 s; action: power_on_reset (the bench kills core-cpu1 and starts it with --reset PO); wait 3 s; bracket (3 samples); MARK(92); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(43); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: expect_dump_43 (cFE TBL dump; the bench decodes the file and requires one used slot holding 43); action: remove_table_file; bracket (3 samples); MARK(93).
+Procedure: MARK(90); bracket (3 samples); action: make_table 42 (the bench's encoder writes a load file holding TICKS_PER_COMMAND = 42); action: tbl_load (cFE TBL load; console confirms the load into the working buffer); action: tbl_validate (cFE TBL validate; console confirms a successful validation); action: tbl_activate (cFE TBL activate; console confirms the update); wait 3 s; action: dump_to_table_file (cFE TBL dump to TABLE_FILE plus the ground correction of the dump header); bracket (3 samples); MARK(91); wait 1.5 s; action: power_on_reset (the bench kills core-cpu1 and starts it with --reset PO); wait 3 s; bracket (3 samples); MARK(92); bracket (3 samples); TICKS_PER_COMMAND_PRM_SET(43); TICKS_PER_COMMAND_PRM_SAVE(); wait 2 s; action: expect_dump 43 (cFE TBL dump; the bench decodes the file and requires one used slot holding 43); action: remove_table_file; bracket (3 samples); MARK(93).
 Window:    W1 = Marker(id=90) … Marker(id=91); R = Marker(id=91) … Marker(id=92) (reset window); W2 = Marker(id=92) … Marker(id=93)
 Pass rule: named checks declared in the integration test (test_L7_1).
 Evidence:  W1: one TableUpdated event, TableState FROM_GROUND. R: TableState FROM_FILE. W2: TicksPerCommand 42; the dump `cf/prm_dump.tbl` decodes to one used slot, TICKS_PER_COMMAND = 43.
@@ -191,7 +191,7 @@ Planted faults:none
 | REQ-TblPrmDb-005 | waived: Unit test only | Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test. |
 | REQ-TblPrmDb-006 | waived: Unit test only | Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test. |
 | REQ-TblPrmDb-007 | waived: Unit test only | Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test. |
-| REQ-TblPrmDb-008 | L5-1, L5-2, L5-3, L5-4 | Also unit tested. The validation status Table Services reports is read on the cFS console by the bench action tbl_validate_fails_<rule>: a wrong status makes the test UNVERIFIED, not FAIL. The named checks judge that the image is not activated and the saved value survives. |
+| REQ-TblPrmDb-008 | L5-1, L5-2, L5-3, L5-4 | Also unit tested. The validation status Table Services reports is read on the cFS console by the bench action `tbl_validate <rule>`: a wrong status fails the test as an unconfirmed bench action. The named checks judge that the image is not activated and the saved value survives. |
 | REQ-TblPrmDb-009 | waived: Unit test only | Verification method is Unit Test (SDD section 2); the unit-test list in SDD section 8 names the test. |
 | REQ-TblPrmDb-010 | L2-1, L7-1 | The deployment's components read parameters at start-up only, so the served value is seen after a restart. Without a restart, L2-1 W2 saves a value after the activation and Table Services dumps it from the active table: a component still holding the replaced buffer would not store it there. Gets on the activated buffer before a restart: unit test TickActivates. |
 | REQ-TblPrmDb-011 | L2-1, L7-1 | Also unit tested. |
@@ -216,7 +216,7 @@ Planted faults:none
 - (none)
 
 ## 6 Fault menu
-Generated from `planted_faults.py` planted fault declarations (`fth planted-faults-menu`): overwrite_after_save (uut-state; L3-3, L5-1); set_wrong_value (stimulus; L3-1, L4-1).
+Declared in `planted_faults.py` and planted with `run.sh <run-dir> --plant <test>=<fault>`; the planted test must then fail on the rule the fault names. overwrite_after_save (UUT state; L3-3, L5-1); set_wrong_value (stimulus; L3-1, L4-1).
 
 ## 7 Not covered
 - REQ-021 (whole values for gets concurrent with table changes): not reachable in the system deployment; threaded unit test.
@@ -224,12 +224,12 @@ Generated from `planted_faults.py` planted fault declarations (`fth planted-faul
 - Start-up events (`TableLoaded`, `TableServiceError` of a failed file load) are emitted before telemetry output is enabled; the plan reads the standing channels `TableState` and `TableServiceErrorCount` instead. The cFS console log, kept in the run's raw record, shows the same events through `EvsMirror`.
 - Half-written slot in a dump taken during a set (SDD section 7): documented operator constraint, not a requirement; not tested.
 - Real flight hardware resets: the bench is the native simulation; processor and power-on resets are the PSP's `--reset PR` / `--reset PO` starts.
-- cFE Table Services events (load, validation result, activation, dump) are not in the GDS record: a bench action reads them on the cFS console and fails when one is absent, which makes the test UNVERIFIED rather than FAIL. The console log is kept in the run's raw record.
+- cFE Table Services events (load, validation result, activation, dump) are not in the GDS record: a bench action reads them on the cFS console and fails when one is absent, which fails the test with the text `Bench action ... not confirmed`. The console log is kept in the run's raw record.
 - A dump file used as `TABLE_FILE` without the ground correction of its header (SDD section 7): cFE 7.0.1 rejects it; not a requirement of the component.
 - A saved value that is not dumped is lost at a power-on reset (SDD section 7): not shown by a plan test.
-- Run for record (`fth deliver`, `fth rfr`): not performed. The plan was run in development with the pytest plugin; `bench.json` has no flash line because the image is a host executable.
+- Run for record (frozen manifest, sealed fault draw, blind audit): not performed. The plan is run with plain pytest on the stock F Prime GDS integration test API; a failed completeness rule and a failed UUT rule both fail the test and are told apart by the failure text only.
 - Gets served from a ground-activated table before the next restart (REQ-010): the deployment has no component that reads a parameter after start-up; unit test `TickActivates`. L2-1 W2 shows a set stored in the activated table.
-- Planted faults reach only the `PRM_SET`/`PRM_SAVE` stream (L3-1, L3-3, L4-1, L5-1): fth v0.1.2 plants on commands, not on bench actions, so the sensitivity of the checks of L2-1, L7-1, L6-1, L6-2 and L5-2 to L5-4 is not demonstrated by a planted fault.
+- Planted faults reach only the `PRM_SET`/`PRM_SAVE` stream (L3-1, L3-3, L4-1, L5-1): faults are planted on commands, not on bench actions, so the sensitivity of the checks of L2-1, L7-1, L6-1, L6-2 and L5-2 to L5-4 is not demonstrated by a planted fault.
 - Test order: the tests run in plan order in one session. L5-x W1 expects the state `RECOVERED` left by the processor reset of the preceding test; only L3-1 and L6-x set their own start state.
 - L4-1 observes the last of the 50 saves (after the reset) and the error counters, not each of the 49 earlier stores.
 
@@ -240,8 +240,9 @@ Generated from `planted_faults.py` planted fault declarations (`fth planted-faul
 4. 2026-12-17 designer — resets are bench actions on the whole cFS process; the UUT itself stops nothing.
 5. 2026-12-17 designer — system line-coverage threshold 60 % (see coverage rationale).
 6. 2026-12-17 designer — each L5 test saves its own value, so a planted fault on L5-1 does not ripple to another REQ-008 test (test-design review TD-06).
-7. 2026-12-17 designer — the checks live in `stimulus/test_plan.py`; cFE-side confirmation is a failing bench action (test-design review TD-01, TD-02).
+7. 2026-12-17 designer — the checks live in `test_plan.py`; cFE-side confirmation is a failing bench action (test-design review TD-01, TD-02).
 8. 2026-12-17 designer — the table is registered double-buffered and a dump used as `TABLE_FILE` gets a ground correction of its header (cFE 7.0.1 behavior, SDD section 7).
-9. 2026-12-17 designer — command completeness counts `OpCodeCompleted`, not `OpCodeDispatched`: this deployment logs Dispatched before a command's own events and Completed after them, so the Completed rows of a window's marker commands fall inside the window the harness slices.
-10. 2026-12-17 designer — `OpCodeError` is a named check (in ABS). It cannot decide a verdict: a command that ends in `OpCodeError` fails the completeness rule first (UNVERIFIED), and `setPrm` returns no status, so the UUT cannot cause one (system-test review ST-05, ST-15).
+9. 2026-12-17 designer — command completeness counts `OpCodeCompleted`, not `OpCodeDispatched`: this deployment logs Dispatched before a command's own events and Completed after them, so the Completed rows of a window's marker commands fall inside the window.
+10. 2026-12-17 designer — `OpCodeError` is a named check (in ABS). It cannot decide a verdict: a command that ends in `OpCodeError` fails the completeness rule first, and `setPrm` returns no status, so the UUT cannot cause one (system-test review ST-05, ST-15).
 11. 2026-12-17 designer — the reset type is taken from cFE ES console lines, not from the PSP banner that echoes the bench's own `--reset` argument (system-test review ST-02).
+12. 2026-12-21 designer — the tests use only the stock F Prime GDS integration test API and plain pytest (`conftest.py`); the private `fprime-testing-harness` and its `plan.json`, `bench.json`, recorder and sender are removed. This file is now the source of the plan. Requester's instruction of 2026-12-21.

@@ -1,13 +1,12 @@
-"""Stimulus and named checks of the TblPrmDb system test plan (../plan.json): one pytest per plan test, in plan order.
+"""Stimulus and pass rules of the TblPrmDb system test plan (plan.md): one pytest function per plan test, in plan
+order, on the stock F Prime GDS integration test API (conftest.py).
 
-Run with the fth pytest plugin (fprime-testing-harness v0.1.2); see ../README.md. Each test sends its stimulus
-inside ``with window(start, end):`` and declares there the named checks judged over the recorded events and
-channels when the window closes. The check names are the identity the planted-fault menu refers to.
+Each test sends its stimulus inside ``with window(start, end):`` and declares there the rules judged over the
+events and telemetry samples received in the window when it closes. The rule names are those of plan.md.
 
 The parameter under test is EchoCommander's TICKS_PER_COMMAND. Its component reports the value it obtained from
 the parameter database at start-up on the TicksPerCommand channel: evidence outside TblPrmDb. cFE Table Services
-and resets are bench actions (../bench.py); an action fails, and the test is then UNVERIFIED, when the cFS console
-does not confirm it.
+and resets are bench actions (bench.py); an action fails the test when the cFS console does not confirm it.
 """
 import pytest
 
@@ -18,14 +17,14 @@ PRM_SET = "echoCommander.TICKS_PER_COMMAND_PRM_SET"
 PRM_SAVE = "echoCommander.TICKS_PER_COMMAND_PRM_SAVE"
 VERSION = "version.VERSION"
 
-STD = "STD"  # plan.json std_complete: markers, every command completed, 2 or more samples
-ABS = "ABS"  # plan.json abs.ABS: no set discarded by TblPrmDb, no command error
+STD = "STD"  # plan.md standard complete block: markers, every command completed, 2 or more samples
+ABS = "ABS"  # plan.md absolute rules: no set discarded by TblPrmDb, no command error
 DEFAULT_TICKS = 10  # ECHO_COMMANDER_TICKS_PER_COMMAND
 # SDD section 7: a saved set is stored within one rate-group period (1 s in the reference); allow two
 STORE_WAIT_S = 2
 # The 1 Hz tick performs a pending activation and the telemetry packet follows it
 TICK_WAIT_S = 3
-# The GDS logs each 1 Hz sample twice: 6 rows are 3 samples
+# The test API receives each sample of the packet twice: 6 rows are 3 samples
 BRACKET_ROWS = 6
 # The telemetry packet is sent when a channel changes and otherwise every 10 s: 3 samples can take 30 s
 BRACKET_TIMEOUT_S = 60
@@ -150,12 +149,12 @@ def test_L2_1(window, send, bench, check, require):
     with window(50, 51):
         require(STD)
         bracket(bench)
-        bench.action("make_table_33")
+        bench.action("make_table 33")
         bench.action("tbl_load")
         bench.action("tbl_validate")
         bench.action("tbl_activate")
         bench.wait(TICK_WAIT_S)
-        bench.action("expect_dump_33")
+        bench.action("expect_dump 33")
         bracket(bench)
         check(ABS)
         check(f"event {DB}.TableUpdated count == 1")
@@ -169,7 +168,7 @@ def test_L2_1(window, send, bench, check, require):
         # A set after the activation is stored in the activated table, not in the buffer it replaced
         save(send, 34)
         bench.wait(STORE_WAIT_S)
-        bench.action("expect_dump_34")
+        bench.action("expect_dump 34")
         bracket(bench)
         check(ABS)
         check(f"last({STATE}) == FROM_GROUND")
@@ -185,9 +184,9 @@ def invalid_image(window, send, bench, check, require, start, rule, saved):
         bracket(bench)
         save(send, saved)  # overwrite_after_save (if drawn) stores a second value here
         bench.wait(STORE_WAIT_S)
-        bench.action(f"make_table_invalid_{rule}")
+        bench.action(f"make_table_invalid {rule}")
         bench.action("tbl_load")
-        bench.action(f"tbl_validate_fails_{rule}")
+        bench.action(f"tbl_validate {rule}")
         bench.action("tbl_activate_refused")
         bench.wait(TICK_WAIT_S)
         bracket(bench)
@@ -241,7 +240,7 @@ def test_L6_1(window, send, bench, check, require):
         # An empty table stores a set; no table would discard it (TableNotLoaded)
         save(send, 23)
         bench.wait(STORE_WAIT_S)
-        bench.action("expect_dump_23")
+        bench.action("expect_dump 23")
         bracket(bench)
         check(ABS)
         check(f"last({DB}.TableNotLoadedCount) == 0")
@@ -250,7 +249,7 @@ def test_L6_1(window, send, bench, check, require):
 
 @pytest.mark.req("REQ-TblPrmDb-025")
 def test_L6_2(window, send, bench, check, require):
-    empty_start(window, send, bench, check, require, 74, "write_short_table_file_55")
+    empty_start(window, send, bench, check, require, 74, "write_short_table_file 55")
     with window(76, 77):
         require(STD)
         bracket(bench)
@@ -281,7 +280,7 @@ def test_L7_1(window, send, bench, check, require):
     with window(90, 91):
         require(STD)
         bracket(bench)
-        bench.action("make_table_42")
+        bench.action("make_table 42")
         bench.action("tbl_load")
         bench.action("tbl_validate")
         bench.action("tbl_activate")
@@ -301,7 +300,7 @@ def test_L7_1(window, send, bench, check, require):
         # Final state: a value the component stored itself is decoded from a dump by the bench
         save(send, 43)
         bench.wait(STORE_WAIT_S)
-        bench.action("expect_dump_43")
+        bench.action("expect_dump 43")
         # Leave no table file behind for other users of the build
         bench.action("remove_table_file")
         bracket(bench)
