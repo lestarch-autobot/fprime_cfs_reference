@@ -35,7 +35,8 @@ def read_counters(api):
     """Latest value of each discarded-set and error counter; 0 for a channel never written"""
     api.clear_histories()
     # Every counter is in the Health packet with TableState, which is written at start-up
-    api.await_telemetry(f"{PRM_DB}.TableState", timeout=TIMEOUT_S)
+    state = api.await_telemetry(f"{PRM_DB}.TableState", timeout=TIMEOUT_S)
+    assert state, "no TableState telemetry: the counters cannot be read"
     time.sleep(1)
     history = api.get_telemetry_test_history().retrieve()
     values = {}
