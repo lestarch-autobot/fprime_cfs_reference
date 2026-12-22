@@ -78,7 +78,8 @@ make install
 > [!NOTE]
 > The F Prime application's rate groups are driven by a 1 Hz tick message (command MID `0x1890`,
 > APID `0x090`) published by the `sch_lab` scheduler app included in this system. The schedule is
-> configured in `fprime_cfs_reference_defs/tables/cpu1_sch_lab_table.c`.
+> configured in `fprime_cfs_reference_defs/tables/cpu1_sch_lab_table.c`, which also sends the Table Services
+> housekeeping request that writes a commanded table dump to its file.
 
 The build is installed in `build-artifacts/exe/cpu1/`. You can run the reference system using the following command:
 
@@ -95,6 +96,15 @@ ground. Watch the EVS events on the `core-cpu1` console (`RAW_COMMANDER ... matc
 command`) and the F Prime events / counting channels (`FPrimeApp.echoResponder.*`, `FPrimeApp.echoCommander.*`) in
 the GDS; `test/int/test_raw_cfs_echo.py` checks both. Warning events report mismatches, timeouts and rejected
 commands.
+
+F Prime parameters are stored in a cFE table by `FPrimeCfs::TblPrmDb`; see "Parameters" in
+`apps/fprime_app/FPrimeDeployment/README.md`. `test/int/test_tbl_prm_db.py` sets and saves a parameter, and
+`test/system/TblPrmDb` holds the system test plan (table dump, resets, ground table loads).
+
+Start cFS with `--reset PO` for a test session (`./core-cpu1 --reset PO`): without the argument a second start
+on the same host is a processor reset, which recovers the parameter table that an earlier session, or a run of
+`test/system/TblPrmDb`, left behind. The system test plan starts and stops its own cFS and must not share a
+cFS process with `test/int`.
 
 `test/int/test_osal_file_services.py` runs the F Prime file, directory and file system services on the real
 OSAL, on `/cf` and `/ram`, through `Svc.FileManager` and the test-support component `FPrimeApp.osalProbe`.
