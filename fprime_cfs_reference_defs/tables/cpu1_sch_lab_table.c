@@ -25,6 +25,8 @@ SCH_LAB_ScheduleTable_t Schedule = {
         {CFE_SB_MSGID_WRAP_VALUE(FPRIME_TICK_MID), 100, 0},
         /* Wake the raw cFS commander every 10 seconds (every 1000 ticks) */
         {CFE_SB_MSGID_WRAP_VALUE(RAW_COMMANDER_WAKEUP_MID), 1000, 0},
+        /* Table Services housekeeping every 4 seconds: writes pending table dump files (FPrimeCfs::TblPrmDb) */
+        {CFE_SB_MSGID_WRAP_VALUE(CFE_TBL_SEND_HK_MID), 400, 0},
     }
 };
 
