@@ -5,3 +5,4 @@ build-artifacts
 .vscode
 fprime-venv
 logs
+__pycache__/

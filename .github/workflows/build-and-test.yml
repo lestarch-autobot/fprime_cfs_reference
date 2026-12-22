@@ -50,6 +50,7 @@ jobs:
           pytest-args: >-
             --dictionary ${{ github.workspace }}/build-artifacts/exe/Linux/fprime_app/dict/FPrimeDeploymentTopologyDictionary.json
             --deployment-config ${{ github.workspace }}/test/int/int_config.json
+            --cfs-console-log=${{ github.workspace }}/build-artifacts/exe/cpu1/gds-logs/fsw.stdout.log
       - name: "Archive logs"
         uses: actions/upload-artifact@v4
         if: always()
